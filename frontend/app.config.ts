@@ -1,4 +1,4 @@
-import app from './app.json';
+import app from './app.json' with { type: 'json' };
 export default {
   ...app.expo,
   name: 'Azam – App Blocker',
@@ -13,7 +13,10 @@ export default {
     // Alarm & prayer reminders: exact, sound + vibration, default channel for scheduled alarms.
     ['expo-notifications', { color: '#0B7FC4', defaultChannel: 'alarms', enableBackgroundRemoteNotifications: false }],
     '@bacons/apple-targets'],
-  extra: { backendUrl: process.env.EXPO_PUBLIC_BACKEND_URL },
+  extra: {
+    backendUrl: process.env.EXPO_PUBLIC_BACKEND_URL,
+    eas: { projectId: '319c103f-410c-485c-aae8-4e78612fd974' },
+  },
   ios: { ...app.expo.ios, infoPlist: { NSLocationWhenInUseUsageDescription: 'Temukan jadwal salat dan arah kiblat Anda.', NSCameraUsageDescription: 'Ambil selfie untuk kartu story salatmu', NSPhotoLibraryUsageDescription: 'Pilih foto untuk kartu story salatmu' }, entitlements: { 'com.apple.security.application-groups': ['group.com.emergent.qurandaily.fst79v'] } },
   android: { ...app.expo.android, permissions: ['ACCESS_COARSE_LOCATION', 'ACCESS_FINE_LOCATION', 'POST_NOTIFICATIONS', 'CAMERA', 'READ_MEDIA_IMAGES', 'QUERY_ALL_PACKAGES', 'SCHEDULE_EXACT_ALARM', 'USE_EXACT_ALARM', 'VIBRATE', 'com.android.alarm.permission.SET_ALARM'] },
 };

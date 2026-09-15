@@ -135,3 +135,20 @@ android/.gradle/
 android/local.properties
 ios/Pods/
 ios/build/
+
+# Local deployment state and additional secret formats.
+.eas/
+.vercel/
+*.token
+*.token.*
+*.secret
+*.secret.*
+*.credential
+*.credentials
+*.p8
+*.jwk
+*.crt
+*.cer
+*.asc
+**/*service-account*.json
+**/*service_account*.json
