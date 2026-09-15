@@ -86,3 +86,52 @@ android-sdk/
 credentials.json
 *.key
 .credentials
+
+# Keep only sanitized configuration templates in Git.
+!.env.example
+!.env.template
+!**/.env.example
+!**/.env.template
+
+# Additional credential and signing files.
+**/credentials/
+**/secrets/
+**/*credentials*.json
+**/*token*.json
+google-services.json
+**/google-services.json
+GoogleService-Info.plist
+**/GoogleService-Info.plist
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.mobileprovision
+
+# Expo and Metro local state.
+.expo/
+.expo-shared/
+.metro-cache/
+.parcel-cache/
+
+# Python tooling caches and local reports.
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.py[cod]
+
+# Local database files and test uploads.
+**/mongodb-data/
+**/mongo-data/
+**/uploads/
+*.sqlite
+*.sqlite3
+*.db
+
+# Native build machine settings.
+android/.gradle/
+android/local.properties
+ios/Pods/
+ios/build/
