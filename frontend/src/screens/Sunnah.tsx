@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Switch, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApp } from '../AppContext';
-import { api } from '../api';
+import { api, cacheOfflineResponse } from '../api';
+import { applyPendingSunnahMutations, enqueueOfflineMutation, readOfflineMutations } from '../offline-mutations';
 import { useI18n } from '../i18n';
 import { SUNNAH, SUNNAH_KEYS, sunnahSlots, type SunnahKey } from '../sunnah';
 import { makeStyles, useTheme } from '../theme';
@@ -16,18 +17,31 @@ const CHECK_LABEL: Record<string, { mark: string; done: string }> = {
 };
 
 export function SunnahScreen() {
-  const { settings, updateSettings, prayers, notify, go, lastTab, user, day } = useApp();
+  const { settings, updateSettings, prayers, notify, go, lastTab, user, day, syncOffline } = useApp();
   const { t, lang } = useI18n(); const s = useStyles(); const { colors } = useTheme();
   const [open, setOpen] = useState<SunnahKey | null>('tahajud');
   const queryClient = useQueryClient();
-  const status = useQuery({ queryKey: ['sunnah-status', user?.user_id], enabled: !!user, queryFn: () => api('/sunnah/status').then(r => r.data) });
+  const status = useQuery({ queryKey: ['sunnah-status', user?.user_id], enabled: !!user, queryFn: async () => {
+    const value = (await api('/sunnah/status')).data;
+    return applyPendingSunnahMutations(value, await readOfflineMutations(user.user_id));
+  } });
   const doneToday: string[] = status.data?.today || [];
   const label = CHECK_LABEL[lang] || CHECK_LABEL.id;
   const pro = !!settings?.pro_preview; const enabled: SunnahKey[] = settings?.sunnah_reminders || [];
   const slots = sunnahSlots(prayers.data);
   const markToday = async (key: SunnahKey) => {
-    try { await api('/sunnah/checkin', { key, day: status.data?.date || day }, 'PUT'); await queryClient.invalidateQueries({ queryKey: ['sunnah-status'] }); }
-    catch (e: any) { notify(e.message); }
+    try {
+      if (!user?.user_id) throw new Error('Sesi pengguna belum tersedia.');
+      const date = status.data?.date || day;
+      const done = !doneToday.includes(key);
+      const today = done ? [...doneToday, key] : doneToday.filter(item => item !== key);
+      const current = status.data || { date, today: [], recent: {} };
+      const next = { ...current, today, recent: { ...(current.recent || {}), [date]: today } };
+      queryClient.setQueryData(['sunnah-status', user.user_id], next);
+      await cacheOfflineResponse('/sunnah/status', next);
+      await enqueueOfflineMutation(user.user_id, { type: 'sunnah', key: `${date}:${key}`, method: 'PUT', path: '/sunnah/checkin', body: { key, day: date, done } });
+      void syncOffline(user.user_id).catch(() => {});
+    } catch (e: any) { notify(e.message); }
   };
   const toggle = async (key: SunnahKey) => {
     const next = enabled.includes(key) ? enabled.filter(k => k !== key) : [...enabled, key];
