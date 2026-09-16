@@ -1,0 +1,30 @@
+# EAS is sometimes invoked from the workspace root. Keep backend-only
+# development artifacts out of the Android build archive in that case.
+backend/.pytest_cache/
+backend/**/.pytest_cache/
+backend/__pycache__/
+backend/**/__pycache__/
+backend/.venv/
+backend/**/*.py[cod]
+
+# Frontend dependencies and local build state
+frontend/node_modules/
+frontend/.expo/
+frontend/.expo-shared/
+frontend/.metro-cache/
+frontend/dist/
+frontend/build/
+
+# Local environment and signing files
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+frontend/google-services.json
+frontend/**/google-services.json
+frontend/GoogleService-Info.plist
+frontend/**/GoogleService-Info.plist
+frontend/credentials.json
+frontend/**/*.jks
+frontend/**/*.keystore
+frontend/**/*.p12
+frontend/**/*.pfx

@@ -15,7 +15,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from hijridate import Gregorian, Hijri
 from motor.motor_asyncio import AsyncIOMotorClient
+from pymongo.errors import DuplicateKeyError
 from pydantic import BaseModel, Field, model_validator
+
+from firebase_auth import FirebaseAuthError, verify_google_id_token
 
 load_dotenv(Path(__file__).parent / '.env')
 client = AsyncIOMotorClient(os.environ['MONGO_URL'])
@@ -47,6 +50,7 @@ async def send_push(recipients: list[str], data: dict, idempotency_key: str | No
 async def lifespan(_app):
     await db.users.create_index('user_id', unique=True)
     await db.users.create_index('email', unique=True, sparse=True)
+    await db.users.create_index('firebase_uid', unique=True, sparse=True)
     await db.sessions.create_index('session_token', unique=True)
     await db.sessions.create_index('expires_at', expireAfterSeconds=0)
     await db.logs.create_index([('user_id', 1), ('date', 1), ('prayer', 1)], unique=True)
@@ -100,6 +104,10 @@ class Session(BaseModel):
 
 class Exchange(BaseModel):
     session_id: str = Field(min_length=1, max_length=2048)
+
+
+class FirebaseLogin(BaseModel):
+    id_token: str = Field(min_length=1, max_length=16_384)
 
 
 class CustomApp(BaseModel):
@@ -186,8 +194,8 @@ async def current_user(authorization: str | None = Header(default=None)):
     return user
 
 
-async def issue_session(user, token=None):
-    token = token or secrets.token_urlsafe(40)
+async def issue_session(user):
+    token = secrets.token_urlsafe(40)
     await db.sessions.update_one({'session_token': token}, {'$set': {
         'user_id': user['user_id'], 'created_at': datetime.now(timezone.utc),
         'expires_at': datetime.now(timezone.utc) + timedelta(days=30 if user.get('guest') else 7)
@@ -207,22 +215,81 @@ async def guest():
     return await issue_session(user)
 
 
-@router.post('/auth/session', response_model=Session)
-async def exchange(body: Exchange):
+@router.post('/auth/firebase', response_model=Session)
+async def firebase_login(body: FirebaseLogin):
     try:
-        response = await http.get('https://demobackend.emergentagent.com/auth/v1/env/oauth/session-data', headers={'X-Session-ID': body.session_id})
-        if response.status_code != 200:
-            raise HTTPException(401, 'Login Google kedaluwarsa. Silakan coba lagi.')
-        payload = response.json()
-        if not payload.get('email') or not payload.get('session_token'):
-            raise HTTPException(401, 'Data login tidak lengkap.')
-    except httpx.HTTPError:
-        raise HTTPException(503, 'Layanan login sedang tidak tersedia.')
-    existing = await db.users.find_one({'email': payload['email']}, {'_id': 0})
-    user = {'user_id': existing['user_id'] if existing else f'user_{uuid4().hex}',
-            'email': payload['email'], 'name': payload.get('name', 'Sahabat Azam'), 'guest': False}
-    await db.users.update_one({'user_id': user['user_id']}, {'$set': user}, upsert=True)
-    return await issue_session(user, payload['session_token'])
+        identity = verify_google_id_token(body.id_token)
+    except FirebaseAuthError as exc:
+        raise HTTPException(401, str(exc)) from exc
+
+    existing = await db.users.find_one({'firebase_uid': identity['uid']}, {'_id': 0})
+    if not existing:
+        # Existing non-guest users were created by the former Google provider.
+        # A verified Google email is enough to attach Firebase to that legacy
+        # record without creating a duplicate account.
+        existing = await db.users.find_one({'email': identity['email'], 'guest': False}, {'_id': 0})
+
+    if existing:
+        user_id = existing['user_id']
+        await db.users.update_one({'user_id': user_id}, {'$set': {
+            'firebase_uid': identity['uid'], 'auth_provider': 'google',
+            'email': identity['email'], 'name': identity['name'], 'guest': False,
+        }})
+    else:
+        user_id = f'user_{uuid4().hex}'
+        try:
+            await db.users.insert_one({
+                'user_id': user_id, 'firebase_uid': identity['uid'],
+                'auth_provider': 'google', 'email': identity['email'],
+                'name': identity['name'], 'guest': False,
+            })
+        except DuplicateKeyError as exc:
+            # A simultaneous login may have inserted the same email or UID.
+            # Resolve it through the unique indexes instead of creating a second user.
+            existing = await db.users.find_one({'$or': [
+                {'firebase_uid': identity['uid']}, {'email': identity['email']}
+            ]}, {'_id': 0})
+            if not existing:
+                raise HTTPException(503, 'Akun belum dapat disimpan. Silakan coba lagi.') from exc
+            user_id = existing['user_id']
+            await db.users.update_one({'user_id': user_id}, {'$set': {
+                'firebase_uid': identity['uid'], 'auth_provider': 'google',
+                'email': identity['email'], 'name': identity['name'], 'guest': False,
+            }})
+
+    user = await db.users.find_one({'user_id': user_id}, {'_id': 0})
+    return await issue_session(user)
+
+
+@router.post('/auth/firebase/link', response_model=Session)
+async def link_firebase(body: FirebaseLogin, current=Depends(current_user)):
+    if not current.get('guest'):
+        raise HTTPException(409, 'Akun ini sudah terhubung dengan Google.')
+    try:
+        identity = verify_google_id_token(body.id_token)
+    except FirebaseAuthError as exc:
+        raise HTTPException(401, str(exc)) from exc
+
+    by_uid = await db.users.find_one({'firebase_uid': identity['uid']}, {'_id': 0})
+    if by_uid and by_uid['user_id'] != current['user_id']:
+        raise HTTPException(409, 'Akun Google sudah terhubung ke pengguna lain.')
+    by_email = await db.users.find_one({'email': identity['email']}, {'_id': 0})
+    if by_email and by_email['user_id'] != current['user_id']:
+        raise HTTPException(409, 'Email Google sudah digunakan akun lain.')
+
+    await db.users.update_one({'user_id': current['user_id'], 'guest': True}, {'$set': {
+        'firebase_uid': identity['uid'], 'auth_provider': 'google',
+        'email': identity['email'], 'name': identity['name'], 'guest': False,
+    }})
+    user = await db.users.find_one({'user_id': current['user_id']}, {'_id': 0})
+    if not user or user.get('guest'):
+        raise HTTPException(409, 'Akun tamu tidak dapat ditautkan. Silakan coba lagi.')
+    return await issue_session(user)
+
+
+@router.post('/auth/session', response_model=Data)
+async def deprecated_session(_body: Exchange):
+    raise HTTPException(410, 'Metode login lama sudah tidak tersedia. Gunakan Login Google terbaru.')
 
 
 @router.get('/auth/me', response_model=User)

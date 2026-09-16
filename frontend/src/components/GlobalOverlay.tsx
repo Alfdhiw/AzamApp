@@ -61,6 +61,17 @@ function RakaatPreview() {
   const s = useStyles(); const { colors } = useTheme();
   return <View style={s.body}><Badge text="KONSEP PRO · BELUM TERSEDIA" gold /><LevelBadge name="Purnama" size={110} style={{ alignSelf: 'center' }} /><T size={24} weight="800">Fokus pada salatmu.</T><T muted>Penghitungan rakaat otomatis membutuhkan integrasi sensor native dan pengujian posisi perangkat. Versi ini tidak mendeteksi sujud atau menghitung rakaat otomatis.</T><Card><Icon name="information-circle-outline" color={colors.onBrandSecondary} /><T size={12} muted style={{ marginTop: 12 }}>Fitur belum dapat diaktifkan. Jangan mengandalkan pratinjau ini untuk menentukan jumlah rakaat.</T></Card></View>;
 }
+function LinkGoogleSheet() {
+  const { linkGoogle, loading, authError, setModal } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { t } = useI18n();
+  const link = async () => { if (await linkGoogle()) setModal(null); };
+  return <View style={s.body} testID="link-google-sheet">
+    <View style={s.verseIcon}><Icon name="logo-google" size={35} color={colors.brandTertiary} /></View>
+    <T muted size={15}>{t('auth.linkGoogleBody')}</T>
+    {authError ? <T size={12} color={colors.error}>{authError}</T> : null}
+    <Button testID="link-google-confirm-button" title={t('auth.linkGoogleButton')} loading={loading} onPress={link} />
+    <Button testID="link-google-cancel-button" title={t('common.cancel')} variant="secondary" disabled={loading} onPress={() => setModal(null)} />
+  </View>;
+}
 export function GlobalOverlay() {
   const { modal, setModal, logout } = useApp(); const s = useStyles(); const { colors } = useTheme(); const insets = useSafeAreaInsets(); const { t } = useI18n();
   const isDemo = modal?.type === 'blocker' || modal?.type === 'alarm' || modal?.type === 'levelup';
@@ -74,6 +85,7 @@ export function GlobalOverlay() {
           {modal.type === 'location' && <LocationSheet />}{modal.type === 'notifications' && <NotificationSheet />}{modal.type === 'alarm-form' && <AlarmFormSheet />}{modal.type === 'ambient' && <AmbientCard />}{modal.type === 'adhan' && <AdhanSheet />}{modal.type === 'add-app' && <AddAppSheet />}
           {['success', 'share-verse', 'share-progress', 'share-badge'].includes(modal.type) && <ShareComposer />}{modal.type === 'day' && <DaySheet />}{modal.type === 'widget-preview' && <WidgetPreview />}{modal.type === 'rakaat-preview' && <RakaatPreview />}
           {modal.type === 'language' && <LanguageSheet />}{modal.type === 'profile' && <ProfileSheet />}
+          {modal.type === 'link-google' && <LinkGoogleSheet />}
           {modal.type === 'info' && <View style={s.body}><View style={s.verseIcon}><Icon name="information-circle-outline" size={35} color={colors.brandTertiary} /></View><T muted size={15}>{modal.message}</T>{modal.action && <Button testID="info-action-button" title={modal.actionTitle} icon="open-outline" variant="secondary" onPress={() => { setModal(null); modal.action(); }} />}<Button testID="info-dismiss-button" title={t('common.ok')} onPress={() => setModal(null)} /></View>}
           {modal.type === 'logout' && <View style={s.body}><T muted>Catatan tamu tidak dapat dipulihkan setelah keluar. Jika menggunakan Google, Anda dapat masuk kembali ke akun yang sama.</T><Button testID="logout-confirm-button" title="Ya, keluar" variant="danger" onPress={logout} /><Button testID="logout-cancel-button" title="Tetap di sini" variant="secondary" onPress={() => setModal(null)} /></View>}
         </ScrollView>

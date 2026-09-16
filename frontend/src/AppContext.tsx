@@ -1,19 +1,16 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
-import * as Linking from 'expo-linking';
-import * as WebBrowser from 'expo-web-browser';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, dayInZone, onUnauthorized, setToken, TOKEN_KEY } from './api';
+import { signInWithGoogle, signOutGoogle } from './auth/firebase';
 import { storage } from './utils/storage';
 import { setColorScheme } from './theme';
 import { setLanguage } from './i18n';
 
-WebBrowser.maybeCompleteAuthSession();
 export type ScreenName = 'home' | 'quran' | 'focus' | 'progress' | 'settings' | 'qibla' | 'achievements' | 'pro' | 'reader' | 'hajj' | 'alarms' | 'sunnah';
 export const INTRO_KEY = 'azam-intro-done';
 export const INTRO_PREFS_KEY = 'azam-intro-prefs';
 const Context = createContext<any>(null);
-const exchanged = new Set<string>();
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -64,52 +61,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } catch { /* Preferences stay local until next save. */ }
     }
   }, []);
-  const handleUrl = useCallback(async (url: string) => {
-    const match = url.match(/[?#&]session_id=([^&#]+)/);
-    if (!match) return false;
-    const id = decodeURIComponent(match[1]);
-    if (exchanged.has(id)) return true;
-    exchanged.add(id); setLoading(true); setAuthError('');
-    try {
-      await accept(await api('/auth/session', { session_id: id }));
-      if (Platform.OS === 'web') {
-        const cleaned = new URL(window.location.href);
-        cleaned.searchParams.delete('session_id');
-        const hash = new URLSearchParams(cleaned.hash.slice(1)); hash.delete('session_id'); cleaned.hash = hash.toString();
-        window.history.replaceState(window.history.state, '', cleaned.toString());
-      }
-    } catch (e: any) { setAuthError(e.message); } finally { setLoading(false); }
-    return true;
-  }, [accept]);
   useEffect(() => {
     onUnauthorized(() => { setUser(null); setSettings(null); settingsRef.current = null; queryClient.clear(); });
-    const listener = Linking.addEventListener('url', ({ url }) => { void handleUrl(url); });
     (async () => {
       setIntroDone(!!(await storage.getItem(INTRO_KEY, false)));
-      const initial = Platform.OS === 'web' ? window.location.href : await Linking.getInitialURL();
-      if (initial && await handleUrl(initial)) return;
       try {
         const stored = await storage.secureGet(TOKEN_KEY, '');
         if (stored) { setToken(stored); const me = await api('/auth/me'); await loadSettings(); setUser(me); }
       } catch (e: any) { setAuthError(e.message); } finally { setLoading(false); }
     })();
     const timer = setInterval(() => setNow(new Date()), 1000);
-    return () => { listener.remove(); clearInterval(timer); if (toastTimer.current) clearTimeout(toastTimer.current); if (snoozeTimer.current) clearTimeout(snoozeTimer.current); };
-  }, [handleUrl, loadSettings, queryClient]);
+    return () => { clearInterval(timer); if (toastTimer.current) clearTimeout(toastTimer.current); if (snoozeTimer.current) clearTimeout(snoozeTimer.current); };
+  }, [loadSettings, queryClient]);
   const guest = async () => {
     setLoading(true); setAuthError('');
     try { await accept(await api('/auth/guest', {})); } catch (e: any) { setAuthError(e.message); } finally { setLoading(false); }
   };
   const google = async () => {
-    setAuthError('');
-    const redirect = Platform.OS === 'web' ? window.location.origin + '/' : Linking.createURL('');
-    const url = `https://auth.emergentagent.com/?redirect=${encodeURIComponent(redirect)}`;
-    if (Platform.OS === 'web') { window.location.href = url; return; }
+    setLoading(true); setAuthError('');
     try {
-      const result = await WebBrowser.openAuthSessionAsync(url, redirect);
-      if (result.type === 'success') await handleUrl(result.url);
-      else { const initial = await Linking.getInitialURL(); if (initial) await handleUrl(initial); }
-    } catch { setAuthError('Login Google belum berhasil. Silakan coba lagi.'); }
+      const result = await signInWithGoogle();
+      await accept(await api('/auth/firebase', { id_token: result.idToken }));
+    } catch (e: any) { setAuthError(e.message); } finally {
+      // Firebase is only the identity proof; Azam's own session is persisted locally.
+      try { await signOutGoogle(); } catch { /* Local session remains authoritative. */ }
+      setLoading(false);
+    }
+  };
+  const linkGoogle = async () => {
+    setLoading(true); setAuthError('');
+    try {
+      const result = await signInWithGoogle();
+      await accept(await api('/auth/firebase/link', { id_token: result.idToken }));
+      return true;
+    } catch (e: any) { setAuthError(e.message); return false; } finally {
+      try { await signOutGoogle(); } catch { /* Local session remains authoritative. */ }
+      setLoading(false);
+    }
   };
   const updateSettings = async (patch: any) => {
     try {
@@ -121,6 +109,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const logout = async () => {
     if (snoozeTimer.current) clearTimeout(snoozeTimer.current);
     try { await api('/auth/logout', {}); } catch { /* Local cleanup always runs. */ }
+    try { await signOutGoogle(); } catch { /* Local cleanup always runs. */ }
     await storage.secureRemove(TOKEN_KEY); setToken(''); setUser(null); setSettings(null); settingsRef.current = null;
     setModal(null); setScreen('home'); setColorScheme('light'); setLanguage('id'); queryClient.clear();
   };
@@ -184,7 +173,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } catch { /* push registration is non-blocking */ }
       try { await api('/sunnah/nudge-check', {}, 'POST'); } catch { /* nudge is non-blocking */ }
     })();
-  }, [user, settings?.onboarded]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user, settings?.onboarded]);
   const [checking, setChecking] = useState(false);
   const checkin = async (name: string, date = day) => {
     if (checking) return;
@@ -206,7 +195,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notify('Pengingat demonstrasi muncul dalam 5 menit selama sesi Azam tetap terbuka.');
     snoozeTimer.current = setTimeout(() => setModal({ type: 'blocker' }), 5 * 60 * 1000);
   };
-  return <Context.Provider value={{ user, setUser, loading, authError, guest, google, logout, settings, updateSettings, screen, go, lastTab, surah, read, introDone, showIntro, setShowIntro, finishIntro,
+  return <Context.Provider value={{ user, setUser, loading, authError, guest, google, linkGoogle, logout, settings, updateSettings, screen, go, lastTab, surah, read, introDone, showIntro, setShowIntro, finishIntro,
     toast, notify, modal, setModal, now, day, localMinute, month, setMonth, events, progress, prayers, tomorrowPrayers, daily, checkin, checking, snooze, alarms, saveAlarm, removeAlarm }}>{children}</Context.Provider>;
 }
 export const useApp = () => useContext(Context);

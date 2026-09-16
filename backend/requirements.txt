@@ -6,6 +6,7 @@
 # be resolved together on Python 3.14.
 
 # API runtime
+firebase-admin==7.5.0
 fastapi==0.110.1
 hijridate==2.6.0
 httpx==0.28.1

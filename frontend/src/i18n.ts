@@ -55,6 +55,8 @@ const id = {
   'share.ownPhoto': 'Foto sendiri', 'share.removePhoto': 'Hapus foto', 'share.selfie': 'Selfie', 'share.gallery': 'Galeri', 'share.center': 'Di tengah', 'share.full': 'Layar penuh', 'share.template': 'Latar template', 'share.tone': 'Nuansa', 'share.caption': 'Caption', 'share.shuffle': 'Acak', 'share.stats': 'Statistik', 'share.name': 'Nama & kota', 'share.verse': 'Ayat', 'share.buttonWeb': 'Bagikan sebagai teks', 'share.button': 'Bagikan ke Story / WhatsApp', 'share.photoHintWeb': 'Selfie kamera tersedia di ponsel; di web pilih dari galeri.', 'share.photoHint': 'Fotomu bisa memenuhi seluruh kartu (layar penuh) atau berada di tengah.',
   // modal titles
   'modal.location': 'Atur lokasi', 'modal.notifications': 'Pengingat salat', 'modal.alarm-form': 'Alarm baru', 'modal.success': 'Satu langkah baik', 'modal.share-verse': 'Bagikan ayat', 'modal.share-progress': 'Bagikan ke Story', 'modal.share-badge': 'Bagikan lencana', 'modal.day': 'Catatan salat', 'modal.ambient': 'Suasana tenang', 'modal.adhan': 'Waktu salat', 'modal.add-app': 'Tambah aplikasi', 'modal.widget-preview': 'Ayat di layar kunci', 'modal.rakaat-preview': 'Penghitung rakaat', 'modal.logout': 'Keluar dari Azam?', 'modal.language': 'Bahasa / Language', 'modal.profile': 'Profil',
+  'settings.linkGoogle': 'Simpan akun tamu dengan Google', 'settings.linkGoogleSub': 'Jaga progress dan pengaturanmu tetap tersimpan',
+  'auth.linkGoogleTitle': 'Simpan data tamu', 'auth.linkGoogleBody': 'Hubungkan akun Google untuk menyimpan progress, alarm, dan pengaturanmu di akun yang bisa dipulihkan.', 'auth.linkGoogleButton': 'Hubungkan dengan Google',
 };
 type Keys = keyof typeof id;
 
@@ -97,6 +99,8 @@ const en: Record<Keys, string> = {
   'focus.title': 'App Blocker', 'focus.subtitle': 'The world can wait. Prayer first.', 'focus.demo': 'IN-APP DEMONSTRATION', 'focus.blocking': 'App blocking', 'focus.onSub': 'On · {n} min before adhan', 'focus.offSub': 'Off · toggle to enable',
   'share.ownPhoto': 'Your photo', 'share.removePhoto': 'Remove photo', 'share.selfie': 'Selfie', 'share.gallery': 'Gallery', 'share.center': 'Centered', 'share.full': 'Full screen', 'share.template': 'Template background', 'share.tone': 'Tone', 'share.caption': 'Caption', 'share.shuffle': 'Shuffle', 'share.stats': 'Stats', 'share.name': 'Name & city', 'share.verse': 'Verse', 'share.buttonWeb': 'Share as text', 'share.button': 'Share to Story / WhatsApp', 'share.photoHintWeb': 'Camera selfie is available on phones; on web pick from the gallery.', 'share.photoHint': 'Your photo can fill the whole card (full screen) or sit in the centre.',
   'modal.location': 'Set location', 'modal.notifications': 'Prayer reminders', 'modal.alarm-form': 'New alarm', 'modal.success': 'One good step', 'modal.share-verse': 'Share verse', 'modal.share-progress': 'Share to Story', 'modal.share-badge': 'Share badge', 'modal.day': 'Prayer log', 'modal.ambient': 'Calm ambience', 'modal.adhan': 'Prayer time', 'modal.add-app': 'Add app', 'modal.widget-preview': 'Verse on lock screen', 'modal.rakaat-preview': 'Rak’ah counter', 'modal.logout': 'Sign out of Azam?', 'modal.language': 'Language', 'modal.profile': 'Profile',
+  'settings.linkGoogle': 'Save guest account with Google', 'settings.linkGoogleSub': 'Keep your progress and settings safe',
+  'auth.linkGoogleTitle': 'Save guest data', 'auth.linkGoogleBody': 'Connect Google to keep your progress, alarms, and settings in a recoverable account.', 'auth.linkGoogleButton': 'Connect with Google',
 };
 
 const ms: Record<Keys, string> = {
