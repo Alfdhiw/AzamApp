@@ -6,6 +6,8 @@ node_modules/
 .parcel-cache/
 dist/
 build/
+android/
+ios/
 
 # Test and Python caches
 .pytest_cache/

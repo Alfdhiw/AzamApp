@@ -1,5 +1,6 @@
-import React from 'react';
-import { View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Platform, View } from 'react-native';
+import * as Linking from 'expo-linking';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -34,7 +35,28 @@ const TABS: { key: ScreenName; label: 'tab.home' | 'tab.qibla' | 'tab.focus' | '
   { key: 'progress', label: 'tab.progress', icon: 'flame-outline', selected: 'flame' },
 ];
 export default function Index() {
-  const { user, loading, settings, screen, go, modal, introDone, showIntro } = useApp(); const { colors, scheme } = useTheme(); const s = useStyles(); const { t } = useI18n();
+  const { user, loading, settings, screen, go, modal, setModal, introDone, showIntro } = useApp(); const { colors, scheme } = useTheme(); const s = useStyles(); const { t } = useI18n();
+  const pendingBlocker = useRef<any>(null);
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const openBlocker = (url?: string) => {
+      if (!url) return;
+      const parsed = Linking.parse(url);
+      const hostname = String((parsed as any).hostname || '');
+      if (parsed.path !== 'blocker' && hostname !== 'blocker' && !url.startsWith('azam://blocker')) return;
+      const query = parsed.queryParams || {};
+      const payload = { type: 'blocker', nativeBlocker: true, date: String(query.date || ''), prayer: String(query.prayer || 'Magrib'), targetPackage: String(query.targetPackage || '') };
+      if (!payload.date) return;
+      if (!user || !settings) { pendingBlocker.current = payload; return; }
+      setModal(payload);
+    };
+    const subscription = Linking.addEventListener('url', event => openBlocker(event.url));
+    void Linking.getInitialURL().then(url => openBlocker(url || undefined)).catch(() => {});
+    return () => subscription.remove();
+  }, [setModal, user, settings]);
+  useEffect(() => {
+    if (pendingBlocker.current && user && settings) { const payload = pendingBlocker.current; pendingBlocker.current = null; setModal(payload); }
+  }, [setModal, user, settings]);
   const tabScreen = TABS.some(tab => tab.key === screen);
   const screens: Record<ScreenName, React.ReactNode> = { home: <Home />, quran: <Quran />, focus: <Focus />, progress: <Progress />, reader: <Reader />, qibla: <Qibla />, achievements: <Achievements />, settings: <Settings />, pro: <Pro />, hajj: <Hajj />, alarms: <Alarms />, sunnah: <SunnahScreen /> };
   const needsIntro = showIntro || (!user && introDone === false) || (!!user && settings && !settings.onboarded);

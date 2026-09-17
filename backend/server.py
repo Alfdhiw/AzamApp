@@ -58,6 +58,8 @@ async def lifespan(_app):
     await db.alarms.create_index([('user_id', 1), ('id', 1)], unique=True)
     await db.photos.create_index([('user_id', 1), ('path', 1)], unique=True)
     await db.sunnah_logs.create_index([('user_id', 1), ('date', 1), ('key', 1)], unique=True)
+    await db.quran_bookmarks.create_index([('user_id', 1), ('surah', 1), ('verse', 1)], unique=True)
+    await db.quran_bookmarks.create_index([('user_id', 1), ('created_at', -1)])
     try:
         await run_in_threadpool(init_storage)
     except Exception as e:  # storage stays lazy-initialised on first upload
@@ -128,6 +130,7 @@ class Settings(BaseModel):
     notifications: bool = False
     blocker_enabled: bool = False
     blocked_apps: list[str] = Field(default_factory=list, max_length=30)
+    blocked_packages: list[str] = Field(default_factory=list, max_length=30)
     blocked_prayers: list[Literal['Subuh', 'Zuhur', 'Asar', 'Magrib', 'Isya']] = Field(default_factory=lambda: ['Subuh', 'Zuhur', 'Asar', 'Magrib', 'Isya'])
     alarm_enabled: bool = False
     alarm_time: str = Field(default='04:30', pattern=r'^([01]\d|2[0-3]):[0-5]\d$')
@@ -144,6 +147,8 @@ class Settings(BaseModel):
     hajj_done: list[str] = Field(default_factory=list, max_length=120)
     last_surah: int = Field(default=1, ge=1, le=114)
     last_verse: int = Field(default=1, ge=1, le=286)
+    quran_qari_id: str = Field(default='05', min_length=1, max_length=20)
+    quran_font_size: Literal['small', 'medium', 'large'] = 'medium'
     language: Literal['id', 'en', 'ms', 'ar'] = 'id'
     sunnah_reminders: list[Literal['tahajud', 'dhuha', 'witir', 'rawatib']] = Field(default_factory=list, max_length=4)
     sunnah_since: str | None = None

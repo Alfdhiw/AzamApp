@@ -1,7 +1,7 @@
 import { api } from './api';
 import { storage } from './utils/storage';
 
-export type OfflineMutationType = 'settings' | 'alarm' | 'sunnah';
+export type OfflineMutationType = 'settings' | 'alarm' | 'sunnah' | 'quran-bookmark';
 export type OfflineMutationMethod = 'POST' | 'PUT' | 'DELETE';
 
 export type OfflineMutation = {
@@ -38,6 +38,17 @@ export function applyPendingSunnahMutations(value: any, mutations: OfflineMutati
       recent[body.day] = next;
       return { ...current, today: body.day === current?.date ? next : today, recent };
     }, value);
+}
+
+export function applyPendingQuranBookmarkMutations(value: any, mutations: OfflineMutation[]) {
+  const initial = Array.isArray(value) ? value : [];
+  return mutations.filter(item => item.type === 'quran-bookmark' && item.body && typeof (item.body as any).surah === 'number' && typeof (item.body as any).verse === 'number')
+    .reduce((current, item) => {
+      const body = item.body as { surah: number; verse: number };
+      const exists = current.some((bookmark: any) => bookmark.surah === body.surah && bookmark.verse === body.verse);
+      if (item.method === 'DELETE') return current.filter((bookmark: any) => !(bookmark.surah === body.surah && bookmark.verse === body.verse));
+      return exists ? current : [{ ...body, created_at: new Date(item.updatedAt).toISOString() }, ...current];
+    }, initial);
 }
 
 export async function enqueueOfflineMutation(userId: string, mutation: NewOfflineMutation) {

@@ -3,6 +3,7 @@
 # IDE and editors
 .idea/
 .vscode/
+AGENTS.md
 
 # Dependencies
 node_modules/

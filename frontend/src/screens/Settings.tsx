@@ -11,6 +11,7 @@ import { api, uploadPhoto } from '@/src/api';
 import { LANGUAGES, useI18n } from '@/src/i18n';
 import { startTrialPatch, trialInfo } from '@/src/pro';
 import { Avatar } from '@/src/components/Avatar';
+import { playAdhanPreview } from '@/src/components/AdhanPlayer';
 import { Badge, Button, Card, Icon, IconBox, Page, Section, T, Tap } from '@/src/components/ui';
 
 function SettingRow({ icon, title, value, onPress, testID, children, gold }: any) {
@@ -54,6 +55,11 @@ export function Settings() {
   const switchTrack = { false: colors.solidStrong, true: colors.brandPrimary };
   const trial = trialInfo(settings); const pro = !!settings.pro_preview;
   const toggleDark = (v: boolean) => { if (!pro) { notify(t('pro.needTrial')); go('pro'); return; } updateSettings({ dark: v }); };
+  const testAdhan = () => {
+    if (!settings.adhan_sound) { notify(t('settings.adhanTestOff')); return; }
+    playAdhanPreview();
+    notify(t('settings.adhanTestPlaying'));
+  };
   return <Page title={t('settings.title')} back={lastTab} subtitle={t('settings.subtitle')}>
     {user.guest && <Card style={s.groupCard}><SettingRow testID="settings-link-google-button" icon="logo-google" title={t('settings.linkGoogle')} value={t('settings.linkGoogleSub')} onPress={() => setModal({ type: 'link-google', title: t('auth.linkGoogleTitle') })} /></Card>}
     <Card style={s.profile} testID="settings-profile-card"><ProfilePhoto /><View style={{ flex: 1, gap: 2 }}><T size={18} weight="800" testID="settings-user-name">{user.name}</T><T size={11} muted>{user.guest ? t('settings.guest') : user.email}</T><Tap testID="settings-edit-name-button" onPress={() => setModal({ type: 'profile' })} style={s.editName}><Icon name="pencil" size={12} color={colors.onBrandSecondary} /><T size={11} weight="700" color={colors.onBrandSecondary}>{t('settings.editName')}</T></Tap></View><Badge text={pro ? `PRO · ${trial.daysLeft} ${t('common.days').toUpperCase()}` : 'SAHABAT'} gold={pro} /></Card>
@@ -62,6 +68,7 @@ export function Settings() {
       <SettingRow testID="settings-location-button" icon="location-outline" title={t('settings.location')} value={`${settings.city} · Kemenag RI`} onPress={() => setModal({ type: 'location' })} />
       <SettingRow testID="settings-notifications-button" icon="notifications-outline" title={t('settings.notifications')} value={settings.notifications ? t('settings.notifOn') : t('settings.notifOff')} onPress={() => setModal({ type: 'notifications' })} />
       <View style={s.settingRow}><IconBox name="volume-high-outline" size={40} icon={19} /><View style={{ flex: 1 }}><T size={13} weight="600">{t('settings.adhan')}</T><T size={10} muted>{settings.adhan_sound ? t('settings.adhanOn') : t('settings.adhanOff')}</T></View><Switch testID="settings-adhan-switch" value={!!settings.adhan_sound} onValueChange={(v) => updateSettings({ adhan_sound: v })} trackColor={switchTrack} thumbColor={colors.white} ios_backgroundColor={colors.solidStrong} /></View>
+      <Button testID="settings-adhan-test-button" title={t('settings.adhanTest')} icon="play-circle-outline" variant="secondary" size="sm" onPress={testAdhan} />
       <SettingRow testID="settings-sunnah-button" icon="moon-outline" gold title={t('settings.sunnah')} value={t('settings.sunnahValue', { n: (settings.sunnah_reminders || []).length })} onPress={() => go('sunnah')} />
       <SettingRow testID="settings-reminder-button" icon="hourglass-outline" title={t('settings.blockBefore')} value={t('settings.blockValue', { n: settings.reminder_minutes })} onPress={() => go('focus')} />
       <SettingRow testID="settings-alarm-button" icon="alarm-outline" title={t('settings.alarm')} value={t('settings.alarmValue', { n: (alarms.data || []).filter((a: any) => a.enabled).length })} onPress={() => go('alarms')} />

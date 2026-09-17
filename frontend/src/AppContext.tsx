@@ -8,6 +8,8 @@ import { enqueueOfflineMutation, syncOfflineMutations } from './offline-mutation
 import { storage } from './utils/storage';
 import { setColorScheme } from './theme';
 import { setLanguage } from './i18n';
+import { blocker as nativeBlocker, checkinId, configureNativeBlocker, isNativeBlocker, scheduleEntries } from './blocker';
+import { TRIAL_DAYS } from './pro';
 
 export type ScreenName = 'home' | 'quran' | 'focus' | 'progress' | 'settings' | 'qibla' | 'achievements' | 'pro' | 'reader' | 'hajj' | 'alarms' | 'sunnah';
 export const INTRO_KEY = 'azam-intro-done';
@@ -24,13 +26,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const settingsRef = useRef<any>(null);
   const [screen, setScreen] = useState<ScreenName>('home');
   const [surah, setSurah] = useState(1);
+  const [readerVerse, setReaderVerse] = useState<number | null>(null);
   const [toast, setToast] = useState('');
   const [modal, setModal] = useState<any>(null);
   const [now, setNow] = useState(new Date());
   const queryClient = useQueryClient();
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const snoozeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const readingProgressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastBlocker = useRef('');
+  const [blockerSchedule, setBlockerSchedule] = useState<any[]>([]);
+  const [blockerScheduleLoading, setBlockerScheduleLoading] = useState(false);
+  const [blockerScheduleLoaded, setBlockerScheduleLoaded] = useState(false);
   const notify = useCallback((text: string) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     setToast(text); toastTimer.current = setTimeout(() => setToast(''), 4200);
@@ -83,8 +90,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [persistSettings, user]);
   useEffect(() => {
     onUnauthorized(() => {
+      void nativeBlocker.clearConfig().catch(() => {});
       setOfflineUser(null); void storage.removeItem(USER_CACHE_KEY);
-      setUser(null); setSettings(null); settingsRef.current = null; queryClient.clear();
+      setUser(null); setSettings(null); setBlockerSchedule([]); settingsRef.current = null; queryClient.clear();
     });
     (async () => {
       setIntroDone(!!(await storage.getItem(INTRO_KEY, false)));
@@ -113,7 +121,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } catch (e: any) { setAuthError(e.message); } finally { setLoading(false); }
     })();
     const timer = setInterval(() => setNow(new Date()), 1000);
-    return () => { clearInterval(timer); if (toastTimer.current) clearTimeout(toastTimer.current); if (snoozeTimer.current) clearTimeout(snoozeTimer.current); };
+    return () => { clearInterval(timer); if (toastTimer.current) clearTimeout(toastTimer.current); if (snoozeTimer.current) clearTimeout(snoozeTimer.current); if (readingProgressTimer.current) clearTimeout(readingProgressTimer.current); };
   }, [loadSettings, queryClient]);
   const guest = async () => {
     setLoading(true); setAuthError('');
@@ -148,12 +156,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return true;
     } catch (e: any) { notify(e.message); return false; }
   };
+  const updateReadingProgress = useCallback((nextSurah: number, nextVerse: number) => {
+    if (!user?.user_id || !settingsRef.current) return;
+    if (settingsRef.current.last_surah === nextSurah && settingsRef.current.last_verse === nextVerse) return;
+    const next = { ...settingsRef.current, last_surah: nextSurah, last_verse: nextVerse };
+    settingsRef.current = next;
+    setSettings(next);
+    void cacheOfflineResponse('/settings', next);
+    if (readingProgressTimer.current) clearTimeout(readingProgressTimer.current);
+    readingProgressTimer.current = setTimeout(() => {
+      const latest = settingsRef.current || next;
+      void enqueueOfflineMutation(user.user_id, { type: 'settings', key: 'settings', method: 'PUT', path: '/settings', body: latest })
+        .then(() => syncOffline(user.user_id))
+        .catch(() => {});
+    }, 1000);
+  }, [syncOffline, user]);
   const logout = async () => {
     if (snoozeTimer.current) clearTimeout(snoozeTimer.current);
     try { await api('/auth/logout', {}); } catch { /* Local cleanup always runs. */ }
     try { await signOutGoogle(); } catch { /* Local cleanup always runs. */ }
+    try { await nativeBlocker.clearConfig(); } catch { /* Native cleanup is best effort. */ }
     await storage.secureRemove(TOKEN_KEY); await storage.removeItem(USER_CACHE_KEY); setOfflineUser(null);
-    setToken(''); setUser(null); setSettings(null); settingsRef.current = null;
+    setToken(''); setUser(null); setSettings(null); setBlockerSchedule([]); settingsRef.current = null;
     setModal(null); setScreen('home'); setColorScheme('light'); setLanguage('id'); queryClient.clear();
   };
   const day = dayInZone(settings?.timezone, now);
@@ -197,30 +221,112 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       removeOnlineListener();
     };
   }, [user?.user_id, syncOffline]);
+  useEffect(() => {
+    if (!user?.user_id) return;
+    let disposed = false;
+    const refreshProStatus = async () => {
+      const current = settingsRef.current;
+      if (!current || disposed) return;
+      try {
+        const remote = await api('/settings', undefined, 'GET', 5000);
+        if (disposed || !remote || typeof remote.pro_preview !== 'boolean') return;
+        const started = remote.pro_trial_started || current.pro_trial_started;
+        const startedAt = started ? new Date(started).getTime() : NaN;
+        const expired = Number.isFinite(startedAt) && Date.now() >= startedAt + TRIAL_DAYS * 24 * 60 * 60 * 1000;
+        const nextPreview = expired ? false : remote.pro_preview;
+        if (current.pro_preview === nextPreview && current.pro_trial_started === started) return;
+        const next = { ...current, pro_preview: nextPreview, pro_trial_started: started || null };
+        settingsRef.current = next;
+        setSettings(next);
+        void cacheOfflineResponse('/settings', next);
+      } catch {
+        // Existing cached settings keep the app usable while offline.
+      }
+    };
+    void refreshProStatus();
+    const interval = setInterval(() => { void refreshProStatus(); }, 5 * 60 * 1000);
+    const appStateSubscription = AppState.addEventListener('change', state => { if (state === 'active') void refreshProStatus(); });
+    let removeOnlineListener = () => {};
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.addEventListener('online', refreshProStatus);
+      removeOnlineListener = () => window.removeEventListener('online', refreshProStatus);
+    }
+    return () => { disposed = true; clearInterval(interval); appStateSubscription.remove(); removeOnlineListener(); };
+  }, [user?.user_id]);
   const localMinute = new Intl.DateTimeFormat('en-GB', { timeZone: settings?.timezone || 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hour12: false }).format(now);
   const nextDate = new Date(`${day}T12:00:00Z`); nextDate.setUTCDate(nextDate.getUTCDate() + 1);
   const tomorrow = nextDate.toISOString().slice(0, 10);
   const afterLastPrayer = !!prayers.data?.prayers?.length && !prayers.data.prayers.some((p: any) => p.time > localMinute);
   const tomorrowPrayers = useQuery({ queryKey: ['prayers', settings?.latitude, settings?.longitude, tomorrow], queryFn: () => api(`/prayers?latitude=${settings.latitude}&longitude=${settings.longitude}&day=${tomorrow}`, undefined, 'GET', 5000).then(r => r.data), enabled: !!settings && afterLastPrayer });
-  // Prime the API cache with a rolling seven-day window. Each day has its own
-  // cache key, so an offline app can still move through the upcoming schedule.
+  // Prime the API cache with one bounded rolling seven-day window. The cache
+  // key is stable per user so changing location cannot create a new permanent
+  // cache entry on every refresh.
   const prayerLatitude = settings?.latitude;
   const prayerLongitude = settings?.longitude;
   useEffect(() => {
-    if (prayerLatitude === undefined || prayerLongitude === undefined) return;
     let disposed = false;
+    if (!user?.user_id || prayerLatitude === undefined || prayerLongitude === undefined) {
+      void Promise.resolve().then(() => {
+        if (disposed) return;
+        setBlockerSchedule([]);
+        setBlockerScheduleLoading(false);
+        setBlockerScheduleLoaded(false);
+      });
+      return () => { disposed = true; };
+    }
+    const scheduleCacheKey = `blocker-schedule-cache:${user.user_id}`;
+    const legacyScheduleCacheKey = `blocker-schedule-cache:${user.user_id}:${prayerLatitude}:${prayerLongitude}`;
     const loadSchedule = async () => {
+      setBlockerScheduleLoading(true);
+      setBlockerScheduleLoaded(false);
       const dates = Array.from({ length: 7 }, (_, offset) => {
         const date = new Date(`${day}T12:00:00Z`);
         date.setUTCDate(date.getUTCDate() + offset);
         return date.toISOString().slice(0, 10);
       });
-      await Promise.all(dates.map(date => disposed ? Promise.resolve() : api(`/prayers?latitude=${prayerLatitude}&longitude=${prayerLongitude}&day=${date}`, undefined, 'GET', 5000).catch(() => null)));
+      const results = await Promise.all(dates.map(async date => {
+        if (disposed) return [];
+        const response = await api(`/prayers?latitude=${prayerLatitude}&longitude=${prayerLongitude}&day=${date}`, undefined, 'GET', 5000).catch(() => null);
+        return response ? scheduleEntries(date, response.data) : [];
+      }));
+      const incoming = results.flat();
+      const cachedValue = await storage.getItem<any>(scheduleCacheKey, null);
+      const cachedPayload = cachedValue && !Array.isArray(cachedValue) ? cachedValue : null;
+      const cached = cachedPayload && cachedPayload.latitude === prayerLatitude && cachedPayload.longitude === prayerLongitude
+        ? cachedPayload.entries
+        : Array.isArray(cachedValue) ? cachedValue : await storage.getItem<any>(legacyScheduleCacheKey, []);
+      const merged = [...(Array.isArray(cached) ? cached : []), ...incoming].reduce((map, entry) => map.set(entry.id, entry), new Map<string, any>());
+      const dateSet = new Set(dates);
+      const next = [...merged.values()].filter(entry => dateSet.has(entry?.date));
+      if (!disposed) {
+        setBlockerSchedule(next);
+        void storage.setItem(scheduleCacheKey, { version: 1, latitude: prayerLatitude, longitude: prayerLongitude, entries: next } as any).catch(() => {});
+        void storage.removeItem(legacyScheduleCacheKey).catch(() => {});
+        setBlockerScheduleLoading(false);
+        setBlockerScheduleLoaded(true);
+      }
     };
-    void loadSchedule();
+    void loadSchedule().catch(() => {
+      if (!disposed) {
+        setBlockerScheduleLoading(false);
+        setBlockerScheduleLoaded(true);
+      }
+    });
     return () => { disposed = true; };
-  }, [day, prayerLatitude, prayerLongitude]);
+  }, [day, prayerLatitude, prayerLongitude, user?.user_id]);
   useEffect(() => {
+    if (!isNativeBlocker || !user || !settings) return;
+    const calendar = progress.data?.calendar || {};
+    const completedCheckins = Object.entries(calendar).flatMap(([date, names]) =>
+      (Array.isArray(names) ? names : []).map(name => checkinId(date, String(name))),
+    );
+    if (day && Array.isArray(progress.data?.today)) {
+      completedCheckins.push(...progress.data.today.map((name: string) => checkinId(day, name)));
+    }
+    void configureNativeBlocker(settings, blockerSchedule, completedCheckins).catch(() => {});
+  }, [user, settings, day, progress.data?.calendar, progress.data?.today, blockerSchedule]);
+  useEffect(() => {
+    if (isNativeBlocker) return;
     if (!user || !settings?.onboarded || !settings?.blocker_enabled || !settings.blocked_apps.length) return;
     const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
     const nowMin = toMin(localMinute); const lead = settings.reminder_minutes ?? 10;
@@ -322,6 +428,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const nextProgress = applyLocalCheckin(progress.data, date, name as PrayerName, completed, day);
       queryClient.setQueryData(['progress', user.user_id, month, day], nextProgress);
       await cacheProgress(user.user_id, month, nextProgress);
+      if (isNativeBlocker) void nativeBlocker.completeCheckin(checkinId(date, name), completed).catch(() => {});
       // Do not await the network here: tapping remains instant while offline.
       void syncOffline(user.user_id).catch(() => {});
       if (completed) setModal({ type: 'success', prayer: name });
@@ -330,14 +437,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
   const [lastTab, setLastTab] = useState<ScreenName>('home');
   const go = (next: ScreenName) => { if (['home', 'qibla', 'focus', 'quran', 'progress'].includes(screen)) setLastTab(screen); setScreen(next); };
-  const read = (number: number) => { setSurah(number); go('reader'); };
+  const read = (number: number, verse?: number) => { setSurah(number); setReaderVerse(verse ?? null); go('reader'); };
   const snooze = () => {
     if (snoozeTimer.current) clearTimeout(snoozeTimer.current);
     setModal(null);
     notify('Pengingat demonstrasi muncul dalam 5 menit selama sesi Azam tetap terbuka.');
     snoozeTimer.current = setTimeout(() => setModal({ type: 'blocker' }), 5 * 60 * 1000);
   };
-  return <Context.Provider value={{ user, setUser, loading, authError, guest, google, linkGoogle, logout, settings, updateSettings, syncOffline, screen, go, lastTab, surah, read, introDone, showIntro, setShowIntro, finishIntro,
-    toast, notify, modal, setModal, now, day, localMinute, month, setMonth, events, progress, prayers, tomorrowPrayers, daily, checkin, checking, snooze, alarms, saveAlarm, removeAlarm }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ user, setUser, loading, authError, guest, google, linkGoogle, logout, settings, updateSettings, updateReadingProgress, syncOffline, screen, go, lastTab, surah, readerVerse, read, introDone, showIntro, setShowIntro, finishIntro,
+    toast, notify, modal, setModal, now, day, localMinute, month, setMonth, events, progress, prayers, tomorrowPrayers, daily, checkin, checking, snooze, alarms, saveAlarm, removeAlarm,
+    blockerSchedule, blockerScheduleLoading, blockerScheduleLoaded }}>{children}</Context.Provider>;
 }
 export const useApp = () => useContext(Context);

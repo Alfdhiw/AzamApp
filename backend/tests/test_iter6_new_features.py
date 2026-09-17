@@ -45,6 +45,7 @@ def _base_settings() -> dict:
         "notifications": False,
         "blocker_enabled": False,
         "blocked_apps": [],
+        "blocked_packages": [],
         "blocked_prayers": ["Subuh", "Zuhur", "Asar", "Magrib", "Isya"],
         "alarm_enabled": False,
         "alarm_time": "04:30",
@@ -71,6 +72,24 @@ def test_settings_alarm_phrase_max_80_chars(auth_client, api_base_url):
     r = auth_client.put(f"{api_base_url}/api/settings", json=body)
     # Expect rejection (422) since spec says ≤80
     assert r.status_code in (422, 400), f"Expected 4xx got {r.status_code}"
+
+
+# Module: native blocker package allowlist
+def test_settings_blocked_packages_persisted(auth_client, api_base_url):
+    body = _base_settings()
+    body["blocked_apps"] = ["Instagram"]
+    body["blocked_packages"] = ["com.instagram.android"]
+    r = auth_client.put(f"{api_base_url}/api/settings", json=body)
+    assert r.status_code == 200, f"Expected 200, got {r.status_code}: {r.text[:200]}"
+    got = auth_client.get(f"{api_base_url}/api/settings").json()
+    assert got["blocked_packages"] == ["com.instagram.android"]
+
+
+def test_settings_blocked_packages_max_30(auth_client, api_base_url):
+    body = _base_settings()
+    body["blocked_packages"] = [f"com.example.app{i}" for i in range(31)]
+    r = auth_client.put(f"{api_base_url}/api/settings", json=body)
+    assert r.status_code == 422, f"Expected 422 rejection, got {r.status_code}: {r.text[:200]}"
 
 
 # Module: custom_apps with category validation

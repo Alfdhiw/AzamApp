@@ -3,6 +3,7 @@ import { Image, Platform, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import * as Location from 'expo-location';
 import * as Haptics from 'expo-haptics';
+import { Magnetometer } from 'expo-sensors';
 import Slider from '@react-native-community/slider';
 import Svg, { Circle, G, Line, Text as SvgText } from 'react-native-svg';
 import { useQuery } from '@tanstack/react-query';
@@ -17,6 +18,10 @@ import { screenText } from '@/src/screenText';
 
 /** Unwraps a compass heading so the animation always takes the shortest path. */
 function unwrap(previous: number, next: number) { let delta = ((next - previous + 540) % 360) - 180; if (delta < -180) delta += 360; return previous + delta; }
+/** Converts the flat-phone magnetometer axes into a clockwise heading from magnetic north. */
+function magnetometerHeading(x: number, y: number) {
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
 // Real-time follow: a very short linear tween keeps the dial glued to the sensor without visible lag.
 const FOLLOW = { duration: 60, easing: Easing.linear };
 
@@ -25,7 +30,7 @@ export function Qibla() {
   const { lang, locale } = useI18n(); const tx = screenText(lang).qibla;
   const [heading, setHeading] = useState<number | null>(null); const [accuracy, setAccuracy] = useState(0); const [simulated, setSimulated] = useState(0);
   const query = useQuery({ queryKey: ['qibla', settings.latitude, settings.longitude], queryFn: () => api(`/qibla?latitude=${settings.latitude}&longitude=${settings.longitude}`).then(r => r.data) });
-  const bearing = query.data?.bearing || 0; const bearingRef = useRef(bearing); bearingRef.current = bearing;
+  const bearing = query.data?.bearing || 0; const bearingRef = useRef(bearing);
   const dial = useSharedValue(0); const needle = useSharedValue(0); const pulse = useSharedValue(1); const last = useRef(0); const smoothed = useRef<number | null>(null);
   const sensor = heading !== null;
   const current = sensor ? heading : simulated;
@@ -36,31 +41,75 @@ export function Qibla() {
     if (animate) { dial.value = withTiming(-target, FOLLOW); needle.value = withTiming(bearingRef.current - target, FOLLOW); }
     else { dial.value = -target; needle.value = bearingRef.current - target; }
   };
+  useEffect(() => { bearingRef.current = bearing; drive(last.current, false); }, [bearing]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!sensor) drive(simulated); }, [simulated, sensor]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { drive(last.current, false); }, [bearing]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    let subscription: Location.LocationSubscription | null = null; let cancelled = false; let lastUi = 0;
+    let locationSubscription: Location.LocationSubscription | null = null;
+    let magnetometerSubscription: { remove: () => void } | null = null;
+    let cancelled = false;
+    let magnetometerStarted = false;
+    let lastUi = 0;
+
+    const publishHeading = (raw: number, sensorAccuracy: number) => {
+      if (cancelled || !Number.isFinite(raw)) return;
+      const normalized = ((raw % 360) + 360) % 360;
+      // Adaptive smoothing: big turns pass through almost raw (instant response), tiny changes are damped (no jitter).
+      const previous = smoothed.current ?? normalized;
+      const delta = unwrap(previous, normalized) - previous;
+      const alpha = Math.min(1, 0.35 + Math.abs(delta) / 25);
+      const next = ((previous + delta * alpha) % 360 + 360) % 360;
+      smoothed.current = next;
+      drive(next);
+      // Text/state updates are throttled to ~8 Hz — they only feed labels and the aligned check.
+      const stamp = Date.now();
+      if (stamp - lastUi > 120) {
+        lastUi = stamp;
+        setHeading(next);
+        setAccuracy(sensorAccuracy);
+      }
+    };
+
+    const startMagnetometer = async () => {
+      if (cancelled || magnetometerStarted) return;
+      magnetometerStarted = true;
+      if (!(await Magnetometer.isAvailableAsync()) || cancelled) return;
+      // 10 Hz is responsive for a compass and does not require high-rate sensor permissions.
+      Magnetometer.setUpdateInterval(100);
+      magnetometerSubscription = Magnetometer.addListener(({ x, y }) => {
+        if (Math.hypot(x, y) < 0.01) return;
+        publishHeading(magnetometerHeading(x, y), 2);
+      });
+    };
+
     (async () => {
       if (Platform.OS === 'web') return;
-      const permission = await Location.getForegroundPermissionsAsync();
-      if (!permission.granted) return;
-      const sub = await Location.watchHeadingAsync(value => {
+      try {
+        const permission = await Location.getForegroundPermissionsAsync();
         if (cancelled) return;
-        const raw = value.trueHeading >= 0 ? value.trueHeading : value.magHeading;
-        // Adaptive smoothing: big turns pass through almost raw (instant response), tiny changes are damped (no jitter).
-        const previous = smoothed.current ?? raw;
-        const delta = unwrap(previous, raw) - previous;
-        const alpha = Math.min(1, 0.35 + Math.abs(delta) / 25);
-        const next = ((previous + delta * alpha) % 360 + 360) % 360;
-        smoothed.current = next;
-        drive(next);
-        // Text/state updates are throttled to ~8 Hz — they only feed labels and the aligned check.
-        const stamp = Date.now();
-        if (stamp - lastUi > 120) { lastUi = stamp; setHeading(next); setAccuracy(value.accuracy); }
-      });
-      if (cancelled) sub.remove(); else subscription = sub;
-    })().catch(() => setHeading(null));
-    return () => { cancelled = true; subscription?.remove(); };
+        if (!permission.granted) {
+          // Location is only needed for automatic coordinates/true north. The magnetic
+          // sensor itself can still point the device without asking for location access.
+          await startMagnetometer();
+          return;
+        }
+        locationSubscription = await Location.watchHeadingAsync(
+          value => publishHeading(value.trueHeading >= 0 ? value.trueHeading : value.magHeading, value.accuracy),
+          () => {
+            locationSubscription?.remove();
+            locationSubscription = null;
+            startMagnetometer().catch(() => {});
+          },
+        );
+        if (cancelled) locationSubscription.remove();
+      } catch {
+        await startMagnetometer();
+      }
+    })();
+    return () => {
+      cancelled = true;
+      locationSubscription?.remove();
+      magnetometerSubscription?.remove();
+    };
   }, [settings.location_set, settings.latitude, settings.longitude]); // eslint-disable-line react-hooks/exhaustive-deps
   const delta = Math.abs(((bearing - current + 540) % 360) - 180);
   const aligned = delta <= 5 && (!sensor || accuracy >= 2);
@@ -71,11 +120,14 @@ export function Qibla() {
   const ringStyle = useAnimatedStyle(() => ({ transform: [{ scale: pulse.value }] }));
   const size = Math.min(width - 60, 330); const half = size / 2;
   // Drag anywhere on the dial to spin it in simulation mode (no sensor).
-  const spinStart = useRef({ angle: 0, value: 0 }); const simRef = useRef(0); simRef.current = simulated;
-  const angleOf = (x: number, y: number) => (Math.atan2(y - half, x - half) * 180) / Math.PI;
-  const spin = useMemo(() => Gesture.Pan().enabled(!sensor).runOnJS(true)
-    .onBegin(e => { spinStart.current = { angle: angleOf(e.x, e.y), value: simRef.current }; })
-    .onUpdate(e => { setSimulated((((spinStart.current.value + angleOf(e.x, e.y) - spinStart.current.angle) % 360) + 360) % 360); }), [sensor, half]); // eslint-disable-line react-hooks/exhaustive-deps
+  const spin = useMemo(() => {
+    let startAngle = 0; let startValue = simulated;
+    const angleOf = (x: number, y: number) => (Math.atan2(y - half, x - half) * 180) / Math.PI;
+    return Gesture.Pan().enabled(!sensor).runOnJS(true)
+      // eslint-disable-next-line react-hooks/immutability
+      .onBegin(e => { startAngle = angleOf(e.x, e.y); startValue = simulated; })
+      .onUpdate(e => { setSimulated((((startValue + angleOf(e.x, e.y) - startAngle) % 360) + 360) % 360); });
+  }, [sensor, half, simulated]);
   return <Page title={tx.title} subtitle={tx.subtitle}>
     <Tap testID="qibla-location-button" style={s.location} onPress={() => setModal({ type: 'location' })}><Icon name="location" color={colors.brandTertiary} size={16} /><T size={13} weight="700">{settings.city}</T><Icon name="chevron-down" color={colors.muted} size={15} /></Tap>
     {query.isLoading || query.error ? <Status loading={query.isLoading} error={query.error} retry={query.refetch} /> : <>

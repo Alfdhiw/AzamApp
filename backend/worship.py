@@ -5,15 +5,32 @@ from typing import Literal
 
 import httpx
 from fastapi import Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 PRAYERS = {'Subuh': 'Fajr', 'Zuhur': 'Dhuhr', 'Asar': 'Asr', 'Magrib': 'Maghrib', 'Isya': 'Isha'}
+QURAN_AYAT_COUNTS = (
+    7, 286, 200, 176, 120, 165, 206, 75, 129, 109, 123, 111, 43, 52, 99, 128, 111, 110, 98, 135,
+    112, 78, 118, 64, 77, 227, 93, 88, 69, 60, 34, 30, 73, 54, 45, 83, 182, 88, 75, 85,
+    54, 53, 89, 59, 37, 35, 38, 29, 18, 45, 60, 49, 62, 55, 78, 96, 29, 22, 24, 13,
+    14, 11, 11, 18, 12, 12, 30, 52, 52, 44, 28, 28, 20, 56, 40, 31, 50, 40, 46, 42,
+    29, 19, 36, 25, 22, 17, 19, 26, 30, 20, 15, 21, 11, 8, 8, 19, 5, 8, 8, 11,
+    11, 8, 3, 9, 5, 4, 7, 3, 6, 3, 5, 4, 5, 6,
+)
 
 
 class CheckIn(BaseModel):
     date: date
     prayer: Literal['Subuh', 'Zuhur', 'Asar', 'Magrib', 'Isya']
     completed: bool
+
+
+class QuranBookmark(BaseModel):
+    surah: int = Field(ge=1, le=114)
+    verse: int = Field(ge=1, le=286)
+
+
+def valid_quran_verse(surah: int, verse: int) -> bool:
+    return 1 <= surah <= len(QURAN_AYAT_COUNTS) and 1 <= verse <= QURAN_AYAT_COUNTS[surah - 1]
 
 
 def register_routes(router, db, http, current_user, Data, get_settings):
@@ -53,6 +70,33 @@ def register_routes(router, db, http, current_user, Data, get_settings):
         data = await cached(f'quran-{surah}', f'https://equran.id/api/v2/surat/{surah}')
         item = next(item for item in data['ayat'] if item['nomorAyat'] == verse)
         return Data(data={**item, 'surah': data['namaLatin'], 'number': surah})
+
+    @router.get('/quran/bookmarks', response_model=Data)
+    async def quran_bookmarks(user=Depends(current_user)):
+        bookmarks = await db.quran_bookmarks.find(
+            {'user_id': user['user_id']},
+            {'_id': 0, 'surah': 1, 'verse': 1, 'created_at': 1},
+        ).sort('created_at', -1).to_list(500)
+        return Data(data=bookmarks)
+
+    @router.put('/quran/bookmarks', response_model=Data)
+    async def add_quran_bookmark(body: QuranBookmark, user=Depends(current_user)):
+        if not valid_quran_verse(body.surah, body.verse):
+            raise HTTPException(422, 'Nomor ayat tidak valid untuk surah tersebut.')
+        key = {'user_id': user['user_id'], 'surah': body.surah, 'verse': body.verse}
+        await db.quran_bookmarks.update_one(
+            key,
+            {'$setOnInsert': {'created_at': datetime.now(timezone.utc).isoformat()}},
+            upsert=True,
+        )
+        return Data(data={**key, 'created_at': (await db.quran_bookmarks.find_one(key, {'_id': 0}))['created_at']})
+
+    @router.delete('/quran/bookmarks/{surah}/{verse}', response_model=Data)
+    async def remove_quran_bookmark(surah: int, verse: int, user=Depends(current_user)):
+        if not valid_quran_verse(surah, verse):
+            raise HTTPException(422, 'Nomor ayat tidak valid untuk surah tersebut.')
+        await db.quran_bookmarks.delete_one({'user_id': user['user_id'], 'surah': surah, 'verse': verse})
+        return Data(data={'ok': True, 'surah': surah, 'verse': verse})
 
     @router.get('/quran/{number}', response_model=Data)
     async def surah(number: int):

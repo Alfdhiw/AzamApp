@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Platform } from 'react-native';
 import { useApp } from '@/src/AppContext';
 import { storage } from '@/src/utils/storage';
+import { blocker, isNativeBlocker } from '@/src/blocker';
 
 const IDS_KEY = 'prayer-notification-ids';
 /** Cancels only the prayer reminders, leaving user alarms scheduled. */
@@ -22,6 +23,18 @@ export function PrayerNotifications() {
       const n = await import('expo-notifications');
       const permission = await n.getPermissionsAsync();
       if (!permission.granted) return;
+      const nativeStatus = isNativeBlocker
+        ? await blocker.getStatus().catch(() => ({ supported: false, enabled: false, serviceEnabled: false }))
+        : { supported: false, enabled: false, serviceEnabled: false };
+      const nativeAdhan = isNativeBlocker && settings?.adhan_sound !== false && nativeStatus.enabled && nativeStatus.serviceEnabled;
+      if (nativeAdhan) {
+        await n.setNotificationChannelAsync('prayers-silent', {
+          name: 'Pengingat salat (tanpa suara)',
+          importance: n.AndroidImportance.DEFAULT,
+          sound: null,
+          vibrationPattern: [0],
+        });
+      }
       await cancelPrayerNotifications();
       const now = new Date();
       const local = new Intl.DateTimeFormat('en-GB', { timeZone: data.timezone, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(now);
@@ -31,11 +44,11 @@ export function PrayerNotifications() {
         if (cancelled) return;
         const [ph, pm] = p.time.split(':').map(Number);
         const seconds = ph * 3600 + pm * 60 - (h * 3600 + m * 60 + sec);
-        if (seconds > 0) ids.push(await n.scheduleNotificationAsync({ content: { title: `Saatnya salat ${p.name}`, body: 'Jeda sejenak dari layar. Dekatkan hati bersama Azam.', sound: true, data: { type: 'prayer' } }, trigger: { type: n.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds, repeats: false, channelId: 'prayers' } }));
+        if (seconds > 0) ids.push(await n.scheduleNotificationAsync({ content: { title: `Saatnya salat ${p.name}`, body: 'Jeda sejenak dari layar. Dekatkan hati bersama Azam.', sound: nativeAdhan ? false : true, data: { type: 'prayer' } }, trigger: { type: n.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds, repeats: false, channelId: nativeAdhan ? 'prayers-silent' : 'prayers' } }));
       }
       await storage.setItem(IDS_KEY, ids as any);
     })().catch(() => notify('Pengingat perangkat belum dapat dijadwalkan. Jadwal salat tetap tersedia.'));
     return () => { cancelled = true; };
-  }, [settings?.notifications, data, day, notify]);
+  }, [settings?.notifications, settings?.blocker_enabled, settings?.adhan_sound, data, day, notify]);
   return null;
 }

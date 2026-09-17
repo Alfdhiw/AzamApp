@@ -9,15 +9,21 @@ import { Alarm, describeRepeat, dismissAlarmNotifications, scheduleSnooze } from
 import { Badge, Bg, Button, Icon, T, Tap } from './ui';
 import { HoldButton, PrayerLock, SocialFeedMock } from './SocialDemo';
 import { AnimatedCat } from './AnimatedCat';
+import { isNativeBlocker } from '@/src/blocker';
 
 export function DemoOverlay() {
-  const { modal, setModal, notify, settings, daily, snooze, saveAlarm } = useApp(); const s = useStyles(); const { colors } = useTheme(); const insets = useSafeAreaInsets();
+  const { modal, setModal, notify, settings, daily, snooze, saveAlarm, checkin, day } = useApp(); const s = useStyles(); const { colors } = useTheme(); const insets = useSafeAreaInsets();
   const alarm = modal.type === 'alarm'; const real: Alarm | undefined = modal.alarm; const preview = !!modal.preview;
   const player = useAudioPlayer(alarm ? require('../../assets/audio/chime.wav') : null);
   useEffect(() => { if (alarm) { player.loop = true; player.volume = 0.5; player.play(); } return () => { try { player.pause(); } catch { /* Player may already be disposed. */ } }; }, [alarm, player]);
   const close = () => { if (alarm) player.pause(); setModal(null); };
   const finishAlarm = () => { if (real && !preview) { void dismissAlarmNotifications(); if (real.repeat === 'once' && real.enabled) void saveAlarm({ ...real, enabled: false }, real.id).catch(() => {}); } };
-  const done = () => { close(); finishAlarm(); notify(alarm ? 'Alhamdulillah. Awali hari dengan niat baik.' : 'Jeda selesai. Catat salatmu di Beranda setelah menunaikannya.'); };
+  const nativeBlocker = isNativeBlocker && !!modal.nativeBlocker;
+  const nativePreview = nativeBlocker && !!modal.preview;
+  const done = async () => {
+    if (nativeBlocker && !nativePreview) { await checkin(modal.prayer || 'Magrib', modal.date || day); notify('Alhamdulillah. Blokir salat ini sudah dibuka.'); return; }
+    close(); finishAlarm(); notify(alarm ? 'Alhamdulillah. Awali hari dengan niat baik.' : 'Jeda selesai. Catat salatmu di Beranda setelah menunaikannya.');
+  };
   const snoozeAlarm = async () => { if (!real) return; const ok = preview ? true : await scheduleSnooze(real).catch(() => false); if (!preview) void dismissAlarmNotifications(); close(); notify(ok ? `Alarm ditunda ${real.snooze_minutes} menit.` : 'Tunda memerlukan izin notifikasi. Alarm ditutup.'); };
   if (alarm) return <Bg style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}>
     <View style={s.top}><Badge text={real && !preview ? 'ALARM BERBUNYI' : real ? 'PRATINJAU ALARM' : 'DEMONSTRASI ALARM'} icon={real && !preview ? 'alarm' : 'sparkles-outline'} /><Tap testID="demo-close-button" style={s.close} onPress={close}><Icon name="close" size={22} /></Tap></View>
@@ -32,9 +38,15 @@ export function DemoOverlay() {
     </Animated.View>
     <View style={s.bottom}>{real && <Button testID="alarm-snooze-button" title={`Tunda ${real.snooze_minutes} menit`} icon="moon-outline" variant="secondary" onPress={snoozeAlarm} />}<HoldButton done={done} label="Tahan 3 detik · Matikan alarm" /><T size={10} muted style={s.center}>{real ? 'Alarm dijadwalkan lewat notifikasi HP · pengenalan ucapan menyusul pada versi native.' : 'Demo di dalam Azam. Pengenalan ucapan menyusul pada versi native.'}</T></View>
   </Bg>;
+  if (nativeBlocker) return <View style={{ flex: 1, backgroundColor: colors.paper }}>
+    <View style={{ flex: 1, paddingTop: insets.top }}><SocialFeedMock /></View>
+    <PrayerLock prayer={modal.prayer || 'Magrib'} minutes={settings.reminder_minutes ?? 10} onDone={done} pro={modal.pro} verse={daily.data}
+      footer={<T size={10} color={colors.muted} style={s.center}>{nativePreview ? 'Pratinjau overlay Android. Pemblokiran sistem aktif setelah izin Aksesibilitas dinyalakan.' : 'Pemblokiran sistem aktif. Tahan tombol setelah salat untuk kembali ke aplikasi sebelumnya.'}</T>} />
+    <View style={{ height: insets.bottom, backgroundColor: colors.heroShade }} />
+  </View>;
   return <View style={{ flex: 1, backgroundColor: colors.paper }}>
     <View style={{ flex: 1, paddingTop: insets.top }}><SocialFeedMock /></View>
-    <PrayerLock prayer={modal.prayer || 'Magrib'} minutes={settings.reminder_minutes ?? 10} onDone={done} onSnooze={snooze} pro={modal.pro} verse={daily.data}
+    <PrayerLock prayer={modal.prayer || 'Magrib'} minutes={settings.reminder_minutes ?? 10} onDone={done} onSnooze={nativeBlocker ? undefined : snooze} pro={modal.pro} verse={daily.data}
       footer={<View style={{ gap: 6, alignItems: 'center' }}><Tap testID="demo-close-button" onPress={close} style={{ minHeight: 40, justifyContent: 'center' }}><T size={12} weight="700" color={colors.heroMuted}>Lewati darurat</T></Tap><T size={10} color={colors.muted} style={s.center}>Demonstrasi di dalam Azam · aplikasi lain belum diblokir.</T></View>} />
     <View style={{ height: insets.bottom, backgroundColor: colors.heroShade }} />
   </View>;

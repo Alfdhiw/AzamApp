@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { ImageBackground, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AppState, ImageBackground, Platform, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useApp } from '@/src/AppContext';
@@ -11,6 +11,7 @@ import { PrayerSky } from '@/src/components/PrayerSky';
 import { APP_CATEGORIES } from '@/src/components/FormSheets';
 import { describeRepeat, showTime, soonest, untilText } from '@/src/alarms';
 import { useI18n } from '@/src/i18n';
+import { blocker, blockerReadiness, blockedPackagesForSettings, isNativeBlocker, loadInstalledPackages, nextBlockerEntry, packageCandidates } from '@/src/blocker';
 
 export const APPS: { name: string; icon: string; color: string }[] = [
   { name: 'Instagram', icon: 'logo-instagram', color: 'instagram' }, { name: 'TikTok', icon: 'logo-tiktok', color: 'tiktok' }, { name: 'YouTube', icon: 'logo-youtube', color: 'youtube' },
@@ -29,50 +30,110 @@ function BlockerToggle({ value, onChange }: { value: boolean; onChange: (v: bool
     <Animated.View testID="blocker-enabled-switch" style={[s.toggleTrack, track]}><Animated.View style={[s.toggleKnob, knob]} /></Animated.View>
   </Tap>;
 }
+function FocusHead({ icon, title, sub, gold, colors }: { icon: string; title: string; sub?: string; gold?: boolean; colors: any }) {
+  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}><IconBox name={icon} size={40} icon={19} bg={gold ? colors.goldSoft : undefined} color={gold ? colors.goldText : undefined} /><View style={{ flex: 1 }}><T weight="700" size={15}>{title}</T>{sub && <T size={11} muted>{sub}</T>}</View></View>;
+}
 export function Focus() {
-  const { settings, updateSettings, setModal, go, alarms, now, notify } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { t, prayer } = useI18n();
+  const { settings, updateSettings, setModal, go, alarms, now, notify, progress, day, blockerSchedule, blockerScheduleLoading, blockerScheduleLoaded } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { t, prayer } = useI18n();
+  const [accessibilityEnabled, setAccessibilityEnabled] = useState(false);
+  const [blockerSupported, setBlockerSupported] = useState(false);
+  const [nativeConfigured, setNativeConfigured] = useState(false);
+  const [installedPackages, setInstalledPackages] = useState<Set<string> | null>(null);
+  const [installedAppsChecked, setInstalledAppsChecked] = useState(!isNativeBlocker);
+  const refreshAccessibility = useCallback(async () => { if (!isNativeBlocker) return; const status = await blocker.getStatus().catch(() => ({ supported: false, enabled: false, serviceEnabled: false })); setBlockerSupported(status.supported); setAccessibilityEnabled(status.serviceEnabled); setNativeConfigured(status.enabled); if (settings.blocker_enabled && !status.serviceEnabled) void updateSettings({ blocker_enabled: false }); }, [settings.blocker_enabled, updateSettings]);
+  const refreshInstalledApps = useCallback(async () => {
+    if (!isNativeBlocker) return;
+    setInstalledAppsChecked(false);
+    const packages = await loadInstalledPackages();
+    setInstalledPackages(packages);
+    setInstalledAppsChecked(true);
+  }, []);
+  useEffect(() => { const timer = setTimeout(() => { void refreshAccessibility(); }, 0); const sub = AppState.addEventListener('change', state => { if (state === 'active') void refreshAccessibility(); }); return () => { clearTimeout(timer); sub.remove(); }; }, [refreshAccessibility]);
+  useEffect(() => { const timer = setTimeout(() => { void refreshInstalledApps(); }, 0); const sub = AppState.addEventListener('change', state => { if (state === 'active') void refreshInstalledApps(); }); return () => { clearTimeout(timer); sub.remove(); }; }, [refreshInstalledApps]);
+  useEffect(() => {
+    if (!isNativeBlocker) return;
+    const timer = setTimeout(() => { void refreshAccessibility(); }, 350);
+    return () => clearTimeout(timer);
+  }, [blockerScheduleLoaded, blockerSchedule.length, refreshAccessibility, settings?.blocker_enabled]);
   const pro = !!settings.pro_preview;
   const nextAlarm = soonest(alarms.data, now); const activeAlarms = pro ? (alarms.data || []).filter((a: any) => a.enabled).length : 0;
+  const completedCheckins = Object.entries(progress?.data?.calendar || {}).flatMap(([date, names]) => (Array.isArray(names) ? names : []).map(name => `${date}:${String(name)}`));
+  if (day && Array.isArray(progress?.data?.today)) completedCheckins.push(...progress.data.today.map((name: string) => `${day}:${name}`));
+  const readiness = blockerReadiness(settings, blockerSchedule || []);
+  const nextBlocker = nextBlockerEntry(settings, blockerSchedule || [], now, completedCheckins);
+  const nativeReady = blockerScheduleLoaded && !blockerScheduleLoading && blockerSupported && accessibilityEnabled && readiness.ready;
+  const on = isNativeBlocker ? !!settings.blocker_enabled && nativeConfigured && nativeReady : !!settings.blocker_enabled;
+  const blockerStatus = !isNativeBlocker ? t('focus.demo') : on ? 'PEMBLOKIRAN SISTEM AKTIF' : !blockerSupported || !accessibilityEnabled ? 'IZIN AKSESIBILITAS DIPERLUKAN' : !blockerScheduleLoaded || blockerScheduleLoading ? 'MENYIAPKAN JADWAL BLOKIR' : !readiness.ready ? 'BELUM SIAP DIAKTIFKAN' : 'SIAP DIAKTIFKAN';
   const togglePrayer = (name: string) => updateSettings({ blocked_prayers: settings.blocked_prayers.includes(name) ? settings.blocked_prayers.filter((p: string) => p !== name) : [...settings.blocked_prayers, name] });
-  const toggleApp = (name: string) => updateSettings({ blocked_apps: settings.blocked_apps.includes(name) ? settings.blocked_apps.filter((p: string) => p !== name) : [...settings.blocked_apps, name] });
-  const removeApp = (name: string) => updateSettings({ custom_apps: (settings.custom_apps || []).filter((a: any) => a.name !== name), blocked_apps: settings.blocked_apps.filter((p: string) => p !== name) });
+  const toggleApp = (name: string) => {
+    if (name === 'Game' && isNativeBlocker) { setModal({ type: 'add-app', category: 'Game' }); return; }
+    const selected = settings.blocked_apps.includes(name);
+    const blockedApps = selected ? settings.blocked_apps.filter((p: string) => p !== name) : [...settings.blocked_apps, name];
+    const known = packageCandidates(name);
+    const currentPackages = Array.isArray(settings.blocked_packages) ? settings.blocked_packages : [];
+    const blockedPackages = selected ? currentPackages.filter((pkg: string) => !known.includes(pkg)) : [...new Set([...currentPackages, ...known])];
+    return updateSettings({ blocked_apps: blockedApps, blocked_packages: blockedPackages });
+  };
+  const removeApp = (name: string) => {
+    const app = (settings.custom_apps || []).find((item: any) => item.name === name);
+    const currentPackages = Array.isArray(settings.blocked_packages) ? settings.blocked_packages : [];
+    return updateSettings({ custom_apps: (settings.custom_apps || []).filter((a: any) => a.name !== name), blocked_apps: settings.blocked_apps.filter((p: string) => p !== name), blocked_packages: app?.package ? currentPackages.filter((pkg: string) => pkg !== app.package) : currentPackages });
+  };
   const customApps: any[] = settings.custom_apps || [];
-  const on = !!settings.blocker_enabled;
+  const appIsInstalled = (name: string) => !isNativeBlocker || name === 'Game' || !installedAppsChecked || !installedPackages || packageCandidates(name).some(pkg => installedPackages.has(pkg));
+  const appInstallStatus = (name: string) => {
+    if (!isNativeBlocker) return null;
+    if (name === 'Game') return 'Pilih game';
+    if (!installedAppsChecked) return 'Memeriksa…';
+    if (!installedPackages) return 'Belum dapat diperiksa';
+    return appIsInstalled(name) ? 'Terpasang' : 'Tidak terpasang';
+  };
+  const toggleBlocker = async (value: boolean) => {
+    if (!value) { await updateSettings({ blocker_enabled: false }); return; }
+    if (!isNativeBlocker) { await updateSettings({ blocker_enabled: true }); return; }
+    const status = await blocker.getStatus().catch(() => ({ supported: false, enabled: false, serviceEnabled: false }));
+    if (!status.supported) { setModal({ type: 'info', title: 'Pemblokiran sistem', message: 'Pemblokiran sistem tersedia di APK Android hasil EAS. Di web dan Expo Go, fitur ini hanya berupa demonstrasi di dalam Azam.' }); return; }
+    if (!status.serviceEnabled) { setModal({ type: 'blocker-permission', title: 'Aktifkan aksesibilitas' }); return; }
+    if (!readiness.blockedPrayerCount) { notify('Pilih minimal satu waktu salat yang ingin dijaga.'); return; }
+    if (blockerScheduleLoading || !blockerScheduleLoaded || !readiness.scheduleCount) { notify('Jadwal blokir belum siap. Tunggu jadwal salat 7 hari selesai dimuat.'); return; }
+    if (!blockedPackagesForSettings(settings).length) { notify('Pilih minimal satu aplikasi dari daftar terpasang terlebih dahulu.'); return; }
+    await updateSettings({ blocker_enabled: true });
+  };
   const openAlarm = (form?: any) => { if (!pro) { notify(t('pro.needTrial')); go('pro'); return; } setModal(form || { type: 'alarm-form' }); };
-  const Head = ({ icon, title, sub, gold }: { icon: string; title: string; sub?: string; gold?: boolean }) => <View style={s.row}><IconBox name={icon} size={40} icon={19} bg={gold ? colors.goldSoft : undefined} color={gold ? colors.goldText : undefined} /><View style={{ flex: 1 }}><T weight="700" size={15}>{title}</T>{sub && <T size={11} muted>{sub}</T>}</View></View>;
   return <Page title={t('focus.title')} subtitle={t('focus.subtitle')}>
     <ImageBackground source={IMG.instagram} style={s.hero} imageStyle={{ borderRadius: 28 }}>
       <LinearGradient colors={[colors.transparent, colors.overlay, colors.heroShade]} locations={[0, 0.45, 1]} style={s.shade} />
       <View style={s.heroBody}>
-        <View style={s.badgeRow}><Badge text={on ? t('home.blockerOn') : t('home.blockerOff')} icon={on ? 'shield-checkmark' : 'shield-outline'} light gold={on} /><Badge text={t('focus.demo')} icon="sparkles-outline" light /></View>
+        <View style={s.badgeRow}><Badge text={on ? 'ON' : 'OFF'} icon={on ? 'shield-checkmark' : 'shield-outline'} light gold={on} /><Badge text={blockerStatus} icon={isNativeBlocker ? 'phone-portrait-outline' : 'sparkles-outline'} light /></View>
         <View style={s.row}><View style={{ flex: 1 }}><T size={22} weight="800" color={colors.heroInk} style={{ letterSpacing: -0.6 }}>{t('focus.blocking')}</T><T size={11} color={colors.heroMuted}>{on ? t('focus.onSub', { n: settings.reminder_minutes }) : t('focus.offSub')}</T></View>
-          <BlockerToggle value={on} onChange={(value) => updateSettings({ blocker_enabled: value })} /></View>
+          <BlockerToggle value={on} onChange={toggleBlocker} /></View>
+        <View style={s.nextBlockerRow} testID="next-blocker-indicator"><View style={s.nextBlockerIcon}><Icon name={on ? 'shield-checkmark' : 'time-outline'} size={16} color={colors.gold} /></View><View style={{ flex: 1 }}><T size={9} weight="800" color={colors.heroMuted} style={{ letterSpacing: 0.8 }}>{on ? 'PEMBLOKIRAN AKTIF' : nextBlocker ? 'BLOKIR BERIKUTNYA' : 'JADWAL BLOKIR'}</T><T size={12} weight="700" color={colors.heroInk}>{nextBlocker ? `${prayer(nextBlocker.prayer)} · ${nextBlocker.time.replace(':', '.')}` : blockerScheduleLoading || !blockerScheduleLoaded ? 'Sedang memuat jadwal 7 hari…' : 'Belum ada jadwal yang siap'}</T></View>{nextBlocker && <T size={10} color={colors.heroMuted}>{nextBlocker.date === day ? 'Hari ini' : nextBlocker.date}</T>}</View>
         <View style={s.statRow}>
-          {[[String(settings.reminder_minutes), 'menit', 'hourglass-outline'], [String(settings.blocked_prayers.length), 'salat', 'time-outline'], [String(settings.blocked_apps.length), 'aplikasi', 'apps-outline']].map(([v, l, i]) => <View key={l} style={s.stat} testID={`blocker-stat-${l}`}><Icon name={i} size={13} color={colors.gold} /><T size={14} weight="800" color={colors.heroInk}>{v}</T><T size={10} color={colors.heroMuted}>{l}</T></View>)}
+          {[[String(settings.reminder_minutes), 'menit', 'hourglass-outline'], [String(readiness.blockedPrayerCount), 'salat', 'time-outline'], [String(isNativeBlocker ? readiness.blockedPackageCount : settings.blocked_apps.length), 'aplikasi', 'apps-outline']].map(([v, l, i]) => <View key={l} style={s.stat} testID={`blocker-stat-${l}`}><Icon name={i} size={13} color={colors.gold} /><T size={14} weight="800" color={colors.heroInk}>{v}</T><T size={10} color={colors.heroMuted}>{l}</T></View>)}
         </View>
       </View>
     </ImageBackground>
     <Card style={s.card}>
-      <Head icon="hourglass-outline" gold title="Diingatkan sebelum azan" sub="Aplikasi dijeda sejak waktu ini sampai kamu mencatat salat." />
+      <FocusHead colors={colors} icon="hourglass-outline" gold title="Diingatkan sebelum azan" sub="Aplikasi dijeda sejak waktu ini sampai kamu mencatat salat." />
       <View style={s.segment}>{[5, 10, 15, 30].map(m => { const sel = settings.reminder_minutes === m; return <Tap key={m} testID={`reminder-minutes-${m}`} onPress={() => updateSettings({ reminder_minutes: m })} style={[s.segmentItem, sel && s.segmentOn]} accessibilityState={{ selected: sel }}>{sel && <LinearGradient colors={[colors.brandTertiary, colors.brandDeep]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.segmentBg} />}<T size={18} weight="800" color={sel ? colors.onBrandPrimary : colors.onSurface}>{m}</T><T size={9} weight="600" color={sel ? colors.onBrandPrimary : colors.muted}>menit</T></Tap>; })}</View>
-      <Head icon="time-outline" title="Waktu salat yang dijaga" sub={`${settings.blocked_prayers.length} dari 5 waktu`} />
+      <FocusHead colors={colors} icon="time-outline" title="Waktu salat yang dijaga" sub={`${settings.blocked_prayers.length} dari 5 waktu`} />
       <View style={s.chipRow}>{['Subuh', 'Zuhur', 'Asar', 'Magrib', 'Isya'].map(name => { const sel = settings.blocked_prayers.includes(name); return <Tap testID={`blocker-prayer-${name.toLowerCase()}`} key={name} onPress={() => togglePrayer(name)} style={[s.prayerChip, sel && s.prayerOn]} accessibilityState={{ selected: sel }}><View style={[s.skyWrap, !sel && s.skyOff]}><PrayerSky name={name} size={40} radius={13} /></View><T size={10} weight="700" color={sel ? colors.onSurface : colors.muted}>{prayer(name)}</T>{sel && <View style={s.check}><Icon name="checkmark" size={10} color={colors.onSuccess} /></View>}</Tap>; })}</View>
     </Card>
     <Card style={s.card}>
-      <Head icon="apps-outline" title="Aplikasi yang diblokir" sub={settings.blocked_apps.length ? `${settings.blocked_apps.length} aplikasi dipilih` : 'Pilih aplikasi yang paling sering mengganggu'} />
-      <View style={s.appGrid}>{APPS.map(app => { const sel = settings.blocked_apps.includes(app.name); return <Tap key={app.name} testID={`select-app-${app.name.toLowerCase()}`} onPress={() => toggleApp(app.name)} style={[s.appTile, sel && s.appOn]} accessibilityRole="checkbox" accessibilityState={{ checked: sel }}>
-        <View style={[s.appIcon, { backgroundColor: (colors as any)[app.color] }, !sel && s.appIconOff]}><Icon name={app.icon} size={24} color={colors.white} /></View><T size={10} weight="700" color={sel ? colors.onSurface : colors.onSurfaceTertiary}>{app.name}</T>
+      <FocusHead colors={colors} icon="apps-outline" title="Aplikasi yang diblokir" sub={settings.blocked_apps.length ? `${settings.blocked_apps.length} aplikasi dipilih` : 'Pilih aplikasi yang paling sering mengganggu'} />
+      <View style={s.appGrid}>{APPS.map(app => { const sel = settings.blocked_apps.includes(app.name); const status = appInstallStatus(app.name); const installed = appIsInstalled(app.name); const statusColor = app.name === 'Game' || !installedAppsChecked || !installedPackages ? colors.muted : installed ? colors.success : colors.error; return <Tap key={app.name} testID={`select-app-${app.name.toLowerCase()}`} onPress={() => { if (isNativeBlocker && !sel && installedAppsChecked && installedPackages && !installed) { notify(`${app.name} belum terpasang di perangkat ini.`); return; } void toggleApp(app.name); }} style={[s.appTile, sel && s.appOn]} accessibilityRole="checkbox" accessibilityState={{ checked: sel }}>
+        <View style={[s.appIcon, { backgroundColor: (colors as any)[app.color] }, !sel && s.appIconOff]}><Icon name={app.icon} size={24} color={colors.white} /></View><T size={10} weight="700" color={sel ? colors.onSurface : colors.onSurfaceTertiary}>{app.name}</T>{status && <T testID={`app-status-${app.name.toLowerCase()}`} size={8} weight="700" color={statusColor}>{status}</T>}
         <View style={[s.appCheck, sel ? { backgroundColor: colors.success } : { backgroundColor: colors.glassStrong }]}><Icon name={sel ? 'lock-closed' : 'add'} size={10} color={sel ? colors.onSuccess : colors.onSurface} /></View>
       </Tap>; })}</View>
-      <Head icon="phone-portrait-outline" title="Aplikasi di ponselmu" sub={customApps.length ? `${customApps.length} aplikasi ditambahkan sendiri` : 'Tambahkan aplikasi apa pun: sosmed, game, belanja, lainnya'} />
-      <View style={s.appGrid}>{customApps.map(app => { const sel = settings.blocked_apps.includes(app.name); const cat = APP_CATEGORIES.find(c => c.key === app.category) || APP_CATEGORIES[4]; return <Tap key={app.name} testID={`custom-app-${app.name.toLowerCase().replaceAll(' ', '-')}`} onPress={() => toggleApp(app.name)} style={[s.appTile, sel && s.appOn]} accessibilityRole="checkbox" accessibilityState={{ checked: sel }}>
-        <View style={[s.appIcon, { backgroundColor: colors.brandSecondary }]}><Icon name={cat.icon} size={22} color={colors.onBrandSecondary} /></View><T size={10} weight="700" numberOfLines={1}>{app.name}</T><T size={8} muted>{app.category}</T>
+      <FocusHead colors={colors} icon="phone-portrait-outline" title="Aplikasi di ponselmu" sub={customApps.length ? `${customApps.length} aplikasi ditambahkan sendiri` : 'Tambahkan aplikasi apa pun: sosmed, game, belanja, lainnya'} />
+      <View style={s.appGrid}>{customApps.map(app => { const sel = settings.blocked_apps.includes(app.name); const cat = APP_CATEGORIES.find(c => c.key === app.category) || APP_CATEGORIES[4]; const customInstalled = !isNativeBlocker || !installedAppsChecked || !installedPackages || (typeof app.package === 'string' && app.package.length > 0 && installedPackages.has(app.package)); const customStatus = isNativeBlocker ? (!app.package ? 'Package belum ada' : !installedAppsChecked ? 'Memeriksa…' : !installedPackages ? 'Belum dapat diperiksa' : customInstalled ? 'Terpasang' : 'Tidak terpasang') : null; const customStatusColor = !app.package || !installedAppsChecked || !installedPackages ? colors.muted : customInstalled ? colors.success : colors.error; return <Tap key={app.name} testID={`custom-app-${app.name.toLowerCase().replaceAll(' ', '-')}`} onPress={() => toggleApp(app.name)} style={[s.appTile, sel && s.appOn]} accessibilityRole="checkbox" accessibilityState={{ checked: sel }}>
+        <View style={[s.appIcon, { backgroundColor: colors.brandSecondary }]}><Icon name={cat.icon} size={22} color={colors.onBrandSecondary} /></View><T size={10} weight="700" numberOfLines={1}>{app.name}</T><T size={8} muted>{app.category}</T>{customStatus && <T size={8} weight="700" color={customStatusColor}>{customStatus}</T>}
         <View style={[s.appCheck, sel ? { backgroundColor: colors.success } : { backgroundColor: colors.glassStrong }]}><Icon name={sel ? 'lock-closed' : 'add'} size={10} color={sel ? colors.onSuccess : colors.onSurface} /></View>
         <Tap testID={`custom-app-remove-${app.name.toLowerCase().replaceAll(' ', '-')}`} onPress={() => removeApp(app.name)} style={s.appRemove} accessibilityLabel={`Hapus ${app.name}`}><Icon name="close" size={10} color={colors.muted} /></Tap>
       </Tap>; })}
         <Tap testID="add-app-button" onPress={() => setModal({ type: 'add-app' })} style={[s.appTile, s.appAdd]}><View style={[s.appIcon, { backgroundColor: colors.brandPrimary }]}><Icon name="add" size={24} color={colors.onBrandPrimary} /></View><T size={10} weight="700" color={colors.onBrandSecondary}>Tambah</T></Tap></View>
-      <Button testID="blocker-demo-button" title="Coba jeda salat sekarang" icon="play" onPress={() => setModal({ type: 'blocker', prayer: 'Magrib' })} />
-      <T size={10} muted style={{ textAlign: 'center' }}>Pemblokiran sistem penuh hadir pada versi native. Di Expo, ini demonstrasi berlabel.</T>
+      <Button testID="blocker-demo-button" title="Coba jeda salat sekarang" icon="play" onPress={() => setModal({ type: 'blocker', prayer: 'Magrib', nativeBlocker: isNativeBlocker, preview: true })} />
+      <T size={10} muted style={{ textAlign: 'center' }}>{Platform.OS === 'android' ? 'Aplikasi terpilih akan diblokir di seluruh sistem selama waktu salat.' : 'Di web, pemblokiran ditampilkan sebagai demonstrasi di dalam Azam.'}</T>
     </Card>
     <Card style={[s.card, !pro && s.cardPro]}><View style={s.row}><View style={s.alarmArt}><AnimatedCat size={84} /></View><View style={{ flex: 1, gap: 4 }}><Badge text={pro ? `${t('common.pro')} · ${t('common.active').toUpperCase()}` : `${t('common.pro')} · ${t('pro.trialStart').toUpperCase()}`} gold icon={pro ? 'sparkles' : 'lock-closed'} /><T size={16} weight="700">Alarm bangun dzikir</T><T size={11} muted>{!pro ? t('alarm.proText') : activeAlarms ? `${activeAlarms} alarm aktif · berbunyi lewat notifikasi HP` : 'Atur tanggal & jam, alarm berbunyi di HP-mu.'}</T></View></View>
       {pro && <Tap testID="alarm-edit-button" style={s.alarmRow} onPress={() => openAlarm(nextAlarm ? { type: 'alarm-form', alarm: nextAlarm.alarm, title: 'Ubah alarm' } : undefined)}><View><T testID="alarm-time" size={40} weight="800" style={{ letterSpacing: -1.5 }}>{nextAlarm ? showTime(nextAlarm.alarm.time) : '--.--'}</T><T size={12} color={colors.onBrandSecondary}>{nextAlarm ? `${nextAlarm.alarm.label} · ${describeRepeat(nextAlarm.alarm)} · dalam ${untilText(nextAlarm.at, now)}` : 'Belum ada alarm berikutnya'}</T></View><View style={s.editPill}><Icon name={nextAlarm ? 'create-outline' : 'add'} size={16} color={colors.onBrandSecondary} /><T size={11} weight="700" color={colors.onBrandSecondary}>{nextAlarm ? 'Ubah' : 'Tambah'}</T></View></Tap>}
@@ -85,6 +146,7 @@ export function Focus() {
 }
 const useStyles = makeStyles(c => ({
   hero: { minHeight: 240, borderRadius: 28, justifyContent: 'flex-end', overflow: 'hidden' }, togglePill: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 14, paddingRight: 6, paddingVertical: 6, borderRadius: 24, backgroundColor: c.glassStrong, borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)' }, toggleTrack: { width: 52, height: 30, borderRadius: 15, padding: 3, justifyContent: 'center' }, toggleKnob: { width: 24, height: 24, borderRadius: 12, backgroundColor: c.white, shadowColor: c.black, shadowOpacity: 0.2, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: 3 }, shade: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 28 }, heroBody: { padding: 18, gap: 12 },
+  nextBlockerRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10, paddingVertical: 9, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)' }, nextBlockerIcon: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,205,80,0.14)' },
   statRow: { flexDirection: 'row', gap: 8 }, badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 }, stat: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.22)' },
   card: { gap: 16 }, cardPro: { borderColor: c.gold, backgroundColor: c.goldSoft }, row: { flexDirection: 'row', alignItems: 'center', gap: 12 }, chipRow: { flexDirection: 'row', gap: 8 },
   segment: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 20, backgroundColor: c.glass, borderWidth: 1, borderColor: c.border }, segmentItem: { flex: 1, minHeight: 60, borderRadius: 16, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }, segmentOn: { shadowColor: c.shadow, shadowOpacity: 0.3, shadowRadius: 8, shadowOffset: { width: 0, height: 4 }, elevation: 4 }, segmentBg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },

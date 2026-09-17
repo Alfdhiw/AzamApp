@@ -1,0 +1,304 @@
+<!DOCTYPE html><html lang="id" style=""><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport">
+<link href="https://fonts.googleapis.com" rel="preconnect">
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
+<style>
+    @layer base {
+      html, body {
+        width: 100vw;
+        height: 100vh;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background-color: #0c1520;
+      }
+      body {
+        overscroll-behavior: none;
+        font-family: 'Plus Jakarta Sans', sans-serif;
+      }
+      .pb-safe {
+        padding-bottom: env(safe-area-inset-bottom, 16px);
+      }
+      .pt-safe {
+        padding-top: env(safe-area-inset-top, 12px);
+      }
+    }
+    ::-webkit-scrollbar {
+      display: none;
+    }
+    @keyframes pulse-halo {
+      0%, 100% { transform: scale(1); opacity: 0.35; }
+      50% { transform: scale(1.12); opacity: 0.6; }
+    }
+    .animate-halo {
+      animation: pulse-halo 4s ease-in-out infinite;
+    }
+  </style>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "dark-bg-night": "#0D1117",
+            "background": "#f7f9ff",
+            "brand-action-azure": "#1768A8",
+            "text-primary-slate": "#1E2933",
+            "dark-brand-accent": "#79C3F5",
+            "feedback-success": "#2E7D5B",
+            "border-strong": "#C5D1D8",
+            "serenity-deep-blue": "#123F63",
+            "serenity-card": "#153d5e",
+            "brand-action-pressed": "#145681",
+            "gold-warm": "#F3BC65",
+            "gold-warm-dark": "#DDA038",
+            "gold-glow": "#F7CA7D",
+            "surface-brand-highlight": "#DCEFFC",
+            "serenity-midnight-dark": "#091F32",
+            "brand-sholatku-blue": "#2188D9",
+            "dark-brand-primary": "#5BB6F9"
+          },
+          fontFamily: {
+            sans: ["Plus Jakarta Sans", "sans-serif"]
+          }
+        }
+      }
+    }
+  </script>
+</head>
+<body class="w-full h-full flex items-center justify-center relative select-none antialiased bg-[#091522] text-white">
+<!-- REALISTIC SIMULATED ANDROID SYSTEM BACKGROUND (Blurred Instagram Feed / Wallpaper) -->
+<div class="absolute inset-0 w-full h-full overflow-hidden pointer-events-none select-none filter blur-xl scale-105 opacity-40">
+<!-- Simulated App Header (Instagram-like) -->
+<div class="px-5 pt-12 flex justify-between items-center text-slate-300 opacity-60">
+<span class="font-serif italic font-bold text-2xl tracking-tight">Instagram</span>
+<div class="flex gap-4">
+<span class="material-symbols-outlined text-2xl">favorite</span>
+<span class="material-symbols-outlined text-2xl">send</span>
+</div>
+</div>
+<!-- Simulated Story Avatars -->
+<div class="flex gap-4 px-4 mt-4">
+<div class="w-16 h-16 rounded-full border-2 border-pink-500 bg-slate-700/60"></div>
+<div class="w-16 h-16 rounded-full border-2 border-pink-500 bg-slate-700/60"></div>
+<div class="w-16 h-16 rounded-full border-2 border-pink-500 bg-slate-700/60"></div>
+<div class="w-16 h-16 rounded-full border-2 border-slate-600 bg-slate-700/60"></div>
+<div class="w-16 h-16 rounded-full border-2 border-slate-600 bg-slate-700/60"></div>
+</div>
+<!-- Simulated Feed Post -->
+<div class="mt-8 px-4 flex flex-col gap-3">
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 rounded-full bg-slate-600"></div>
+<div class="space-y-1">
+<div class="w-28 h-3.5 bg-slate-600 rounded"></div>
+<div class="w-20 h-2.5 bg-slate-700 rounded"></div>
+</div>
+</div>
+<div class="w-full h-80 bg-gradient-to-tr from-slate-900 via-slate-800 to-indigo-950 rounded-xl"></div>
+<div class="flex gap-4 mt-2">
+<div class="w-6 h-6 rounded-full bg-slate-600"></div>
+<div class="w-6 h-6 rounded-full bg-slate-600"></div>
+<div class="w-6 h-6 rounded-full bg-slate-600"></div>
+</div>
+</div>
+</div>
+<!-- Android Native Scrim Overlay -->
+<div class="absolute inset-0 bg-[#091522]/75 backdrop-blur-md pointer-events-none"></div>
+<!-- ANDROID STATUS BAR (Realistic native top bar matching reference) -->
+<header class="absolute top-0 left-0 right-0 z-30 px-6 pt-3 pb-2 flex items-center justify-between text-slate-300/90 text-sm font-medium tracking-tight">
+<span class="text-[15px] font-semibold text-slate-200">17:50</span>
+<div class="flex items-center gap-2">
+<!-- Android network icons -->
+<span class="material-symbols-outlined text-[17px]">network_wifi</span>
+<span class="material-symbols-outlined text-[17px]">signal_cellular_alt</span>
+<div class="flex items-center gap-1 pl-0.5">
+<span class="text-[13px] font-semibold text-slate-200">78%</span>
+<span class="material-symbols-outlined text-[19px] rotate-90">battery_full</span>
+</div>
+</div>
+</header>
+<!-- MAIN FLOATING SYSTEM BLOCKER MODAL (Exact match to reference Image 2) -->
+<main class="relative z-20 w-full max-w-[390px] mx-4 my-auto px-1 flex flex-col items-center">
+<!-- Floating Card Container -->
+<section class="w-full bg-gradient-to-b from-[#18456a] via-[#143d5f] to-[#10324f] rounded-[32px] border border-white/15 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.85),0_0_0_1px_rgba(255,255,255,0.08)] px-6 pt-9 pb-7 flex flex-col items-center text-center transition-all duration-300">
+<!-- Top Glowing Crescent Moon Icon (Halo Effect inspired by Image 2) -->
+<div class="relative w-20 h-20 mb-3 flex items-center justify-center mx-auto"><div class="absolute inset-0 rounded-full bg-[#E5A93C]/20 blur-xl animate-halo pointer-events-none"></div><img src="https://lh3.googleusercontent.com/aida/AEtjO1VDbSvL5PxFjGGBw4GTv8nDYxxXuRjAnEW3CK9q0arZIoaBftU0JSeAmpfQ8mJjDPwWdVkO8-UlGKCuAi6dEUvbvnly21sFDL04PIyfmA1P7XToUXeTWWJ_QZ0bFw4z4MD6ebGe2Me18IA54AtIRo2XCU_ttLV52KSXyKDYGJ4Aa3tGKJz05tSqY1ZZWg2uq7BK9mWgdfBexpfOzyqScCz311X2qM__ZGayjMQv6BSFucyaRlUcC7oPtAH5" alt="Ikon Bulan Sabit 2D" class="relative z-10 w-20 h-20 object-contain drop-shadow-md select-none pointer-events-none transition-transform duration-300 hover:scale-105"></div>
+<!-- Eyebrow Tag -->
+<p class="text-[12px] font-bold tracking-[0.14em] uppercase text-[#F7CA7D] mb-2 drop-shadow-sm">
+        WAKTU UNTUK BERJEDA
+      </p>
+<!-- Main Prayer Headline -->
+<h1 class="text-[32px] font-extrabold text-white tracking-tight leading-none mb-2">
+        Saatnya Magrib
+      </h1>
+<!-- Massive Prominent Prayer Time Display -->
+<div class="text-[58px] font-black tracking-tight text-[#F7CA7D] leading-none mb-3 drop-shadow-[0_2px_12px_rgba(243,188,101,0.3)]">
+        17.50
+      </div>
+<!-- Subtitle / Context description -->
+<p class="text-[14px] text-blue-100/90 leading-snug max-w-[280px] font-medium mb-1">
+        Aplikasi dijeda sampai kamu selesai dan mencatat salat.
+      </p>
+<!-- Supporting Countdown Subtitle -->
+<div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-[12px] font-medium text-blue-200/90 mt-1 mb-6 border border-white/10">
+<span class="material-symbols-outlined text-[14px] text-[#F7CA7D] animate-spin" style="animation-duration: 8s;">hourglass_empty</span>
+<span class="">Sisa waktu hening: <strong class="text-white font-semibold" id="countdown-display">11:14</strong> menit</span>
+</div>
+<!-- ACTION BUTTONS AREA -->
+<div class="w-full flex flex-col gap-3">
+<!-- BUTTON 1 (PRIMARY): Konfirmasi Sudah Salat (Interactive 5-Second Hold Mechanic) -->
+<div class="w-full flex flex-col items-center">
+<button class="relative w-full h-[54px] rounded-2xl bg-[#2188D9] hover:bg-[#1C7AC4] active:scale-[0.98] overflow-hidden flex items-center justify-center gap-2.5 font-bold text-[15px] text-white shadow-[0_8px_20px_rgba(33,136,217,0.4)] transition-all cursor-pointer select-none" id="primary-hold-btn" type="button">
+<!-- Dynamic Progress Fill inside Button -->
+<div class="absolute left-0 top-0 bottom-0 bg-[#166099] w-0 transition-all duration-75 pointer-events-none" id="hold-progress-bar" style="width: 0%;"></div>
+<!-- Circular hold radial indicator -->
+<svg class="relative z-10 w-6 h-6 -rotate-90 pointer-events-none" id="radial-svg" viewBox="0 0 36 36">
+<circle cx="18" cy="18" fill="none" r="14" stroke="rgba(255,255,255,0.3)" stroke-width="3"></circle>
+<circle class="transition-all duration-75" cx="18" cy="18" fill="none" id="radial-progress-circle" r="14" stroke="#FFFFFF" stroke-dasharray="88" stroke-dashoffset="88" stroke-linecap="round" stroke-width="3" style="stroke-dashoffset: 88;"></circle>
+</svg>
+<!-- Button Label -->
+<span class="relative z-10 tracking-wide font-bold" id="btn-label-text">Tahan 5 Detik untuk Konfirmasi</span>
+</button>
+<!-- Microcopy underneath -->
+<p class="text-[11.5px] mt-1.5 font-medium transition-colors text-blue-200/75" id="hold-hint-text">Tekan &amp; tahan 5 detik untuk memvalidasi salat</p>
+</div>
+<!-- BUTTON 2 (SECONDARY EMERGENCY): Buka Darurat (5-Minute Guarantee) -->
+<div class="w-full flex flex-col items-center mt-1">
+<button class="w-full h-[46px] rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] active:bg-white/[0.2] border border-white/20 text-blue-100 flex items-center justify-center gap-2 text-[14px] font-semibold transition-all cursor-pointer" id="emergency-open-btn" type="button">
+<span class="material-symbols-outlined text-[17px] text-blue-200">lock_open</span>
+<span class="">Buka Darurat</span>
+</button>
+<!-- Warning Note -->
+<div class="mt-2.5 px-1 flex flex-col items-center text-center gap-0.5">
+<p class="text-[11px] text-amber-200/90 font-medium leading-tight">
+              ⚠️ Aplikasi akan terbuka selama 5 menit, lalu terkunci kembali otomatis.
+            </p>
+<p class="text-[10.5px] text-slate-300/65 leading-tight">
+              Buka darurat tidak membatalkan streak atau mengurangi XP.
+            </p>
+</div>
+</div>
+</div>
+</section>
+<!-- Android Home Indicator Pill -->
+<div class="w-32 h-1 bg-white/30 rounded-full mt-6 mb-2"></div>
+</main>
+<!-- SCRIPT: Smooth Interactive Hold Mechanic & Emergency Dialog -->
+<script>
+    (function initBlockerOverlay() {
+      const holdBtn = document.getElementById('primary-hold-btn');
+      const progressBar = document.getElementById('hold-progress-bar');
+      const progressCircle = document.getElementById('radial-progress-circle');
+      const labelText = document.getElementById('btn-label-text');
+      const hintText = document.getElementById('hold-hint-text');
+      const emergencyBtn = document.getElementById('emergency-open-btn');
+      const countdownElem = document.getElementById('countdown-display');
+
+      let holdInterval = null;
+      let startTime = 0;
+      const DURATION = 5000;
+      const CIRCLE_CIRCUMFERENCE = 88; // 2 * pi * r (14) ~= 88
+
+      function startHolding(e) {
+        if (e.type === 'touchstart') e.preventDefault();
+        startTime = Date.now();
+        labelText.textContent = 'Menahan... Terus Tahan';
+        hintText.textContent = 'Memvalidasi kehadiran & kesadaran salat...';
+        hintText.classList.remove('text-blue-200/75');
+        hintText.classList.add('text-[#F7CA7D]');
+
+        if (holdInterval) clearInterval(holdInterval);
+
+        holdInterval = setInterval(() => {
+          const elapsed = Date.now() - startTime;
+          const progressRatio = Math.min(1, elapsed / DURATION);
+          const percent = progressRatio * 100;
+
+          // Update linear progress & circular ring
+          progressBar.style.width = percent + '%';
+          const offset = CIRCLE_CIRCUMFERENCE - (CIRCLE_CIRCUMFERENCE * progressRatio);
+          progressCircle.style.strokeDashoffset = offset;
+
+          const secondsLeft = Math.ceil((DURATION - elapsed) / 1000);
+          if (secondsLeft > 0) {
+            labelText.textContent = `Tahan ${secondsLeft} Detik... Tetap Khusyuk`;
+          }
+
+          if (elapsed >= DURATION) {
+            finishHold();
+          }
+        }, 30);
+      }
+
+      function cancelHolding() {
+        if (holdInterval) {
+          clearInterval(holdInterval);
+          holdInterval = null;
+        }
+        progressBar.style.width = '0%';
+        progressCircle.style.strokeDashoffset = CIRCLE_CIRCUMFERENCE;
+        labelText.textContent = 'Tahan 5 Detik untuk Konfirmasi';
+        hintText.textContent = 'Tekan & tahan 5 detik untuk memvalidasi salat';
+        hintText.classList.remove('text-[#F7CA7D]');
+        hintText.classList.add('text-blue-200/75');
+      }
+
+      function finishHold() {
+        clearInterval(holdInterval);
+        holdInterval = null;
+        progressBar.style.width = '100%';
+        progressCircle.style.strokeDashoffset = '0';
+        labelText.textContent = 'Alhamdulillah, Salat Tervalidasi!';
+        holdBtn.classList.remove('bg-[#2188D9]', 'hover:bg-[#1C7AC4]');
+        holdBtn.classList.add('bg-[#2E7D5B]');
+        hintText.textContent = 'Streak terjaga • Ketenangan hati tercatat ✨';
+        hintText.classList.remove('text-[#F7CA7D]');
+        hintText.classList.add('text-emerald-300');
+
+        setTimeout(() => {
+          alert('Alhamdulillah! Ibadah Magrib berhasil divalidasi. Aplikasi dibuka kembali.');
+        }, 350);
+      }
+
+      if (holdBtn) {
+        // Desktop events
+        holdBtn.addEventListener('mousedown', startHolding);
+        window.addEventListener('mouseup', cancelHolding);
+        holdBtn.addEventListener('mouseleave', cancelHolding);
+
+        // Mobile touch events
+        holdBtn.addEventListener('touchstart', startHolding, { passive: false });
+        window.addEventListener('touchend', cancelHolding);
+        window.addEventListener('touchcancel', cancelHolding);
+      }
+
+      if (emergencyBtn) {
+        emergencyBtn.addEventListener('click', () => {
+          const proceed = confirm('Buka darurat selama 5 menit?\n\nCatatan: Streak dan XP Anda tetap aman & tidak akan berkurang.');
+          if (proceed) {
+            alert('Mode darurat aktif selama 5 menit. Gunakan dengan bijak.');
+          }
+        });
+      }
+
+      // Live countdown decrementer for realistic ambient feel
+      let totalSeconds = 18 * 60 + 42;
+      setInterval(() => {
+        if (totalSeconds > 0) {
+          totalSeconds--;
+          const m = Math.floor(totalSeconds / 60);
+          const s = totalSeconds % 60;
+          if (countdownElem) {
+            countdownElem.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+          }
+        }
+      }, 1000);
+    })();
+  </script>
+
+
+</body></html>

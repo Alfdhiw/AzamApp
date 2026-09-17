@@ -5,7 +5,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useApp } from '@/src/AppContext';
 import { fontFor, makeStyles, useTheme } from '@/src/theme';
 import { IMG } from '@/src/assets';
-import { AddAppSheet, AlarmFormSheet, LocationSheet, NotificationSheet } from './FormSheets';
+import { AddAppSheet, AlarmFormSheet, BlockerPermissionSheet, LocationSheet, NotificationSheet } from './FormSheets';
 import { AmbientCard } from './AmbientCard';
 import { AdhanSheet } from './AdhanPlayer';
 import { DemoOverlay } from './DemoOverlay';
@@ -16,7 +16,7 @@ import { LevelUpOverlay } from './LevelUp';
 import { LANGUAGES, useI18n } from '@/src/i18n';
 import { api } from '@/src/api';
 
-const STRINGS_ID_MODAL: Record<string, true> = { location: true, notifications: true, 'alarm-form': true, success: true, 'share-verse': true, 'share-progress': true, 'share-badge': true, day: true, ambient: true, adhan: true, 'add-app': true, 'widget-preview': true, 'rakaat-preview': true, logout: true, language: true, profile: true };
+const STRINGS_ID_MODAL: Record<string, true> = { location: true, notifications: true, 'alarm-form': true, success: true, 'share-verse': true, 'share-progress': true, 'share-badge': true, day: true, ambient: true, adhan: true, 'add-app': true, 'blocker-permission': true, 'widget-preview': true, 'rakaat-preview': true, logout: true, language: true, profile: true };
 
 function LanguageSheet() {
   const { settings, updateSettings, setModal } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { t } = useI18n();
@@ -82,7 +82,7 @@ export function GlobalOverlay() {
       <Tap testID="modal-backdrop" onPress={() => setModal(null)} style={s.backdrop}><View /></Tap>
       <View style={[s.sheet, { paddingBottom: insets.bottom + 20, marginTop: insets.top + 16 }]}><View style={s.handle} /><View style={s.sheetHeader}><T size={20} weight="800" style={{ flex: 1 }}>{modalTitle}</T><Tap testID="modal-close-button" style={s.closeButton} onPress={() => setModal(null)}><Icon name="close" size={22} /></Tap></View>
         <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={s.sheetContent}>
-          {modal.type === 'location' && <LocationSheet />}{modal.type === 'notifications' && <NotificationSheet />}{modal.type === 'alarm-form' && <AlarmFormSheet />}{modal.type === 'ambient' && <AmbientCard />}{modal.type === 'adhan' && <AdhanSheet />}{modal.type === 'add-app' && <AddAppSheet />}
+          {modal.type === 'location' && <LocationSheet />}{modal.type === 'notifications' && <NotificationSheet />}{modal.type === 'alarm-form' && <AlarmFormSheet />}{modal.type === 'ambient' && <AmbientCard />}{modal.type === 'adhan' && <AdhanSheet />}{modal.type === 'add-app' && <AddAppSheet />}{modal.type === 'blocker-permission' && <BlockerPermissionSheet />}
           {['success', 'share-verse', 'share-progress', 'share-badge'].includes(modal.type) && <ShareComposer />}{modal.type === 'day' && <DaySheet />}{modal.type === 'widget-preview' && <WidgetPreview />}{modal.type === 'rakaat-preview' && <RakaatPreview />}
           {modal.type === 'language' && <LanguageSheet />}{modal.type === 'profile' && <ProfileSheet />}
           {modal.type === 'link-google' && <LinkGoogleSheet />}

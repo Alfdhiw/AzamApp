@@ -1,0 +1,19 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.azam.blocker'
+version = '1.0.0'
+
+android {
+  namespace "com.azam.blocker"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+dependencies {
+  implementation "androidx.work:work-runtime-ktx:2.10.1"
+}

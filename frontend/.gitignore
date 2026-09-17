@@ -38,3 +38,13 @@ yarn-error.*
 *.tsbuildinfo
 
 app-example
+
+# Managed Expo generates these native projects during prebuild/EAS.
+android/
+ios/
+
+# The local blocker module is source code, not a generated Expo project.
+!modules/
+!modules/azam-blocker/
+!modules/azam-blocker/android/
+!modules/azam-blocker/android/**

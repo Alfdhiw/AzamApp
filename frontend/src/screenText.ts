@@ -10,6 +10,9 @@ type QuranTx = {
   readerTitle: string; readerSubtitle: string; translation: string; latin: string; murottal: string; pause: string;
   ayatBadge: (place: string, n: number) => string; ambientLabel: string;
   audioError: string; audioUnavailable: string; bookmarkSaved: string; readerSource: string;
+  bookmarks?: string; bookmarksEmpty?: string; bookmarkAdded?: string; bookmarkRemoved?: string; removeBookmark?: string;
+  downloads?: string; downloadsEmpty?: string; savedOffline?: string; removeDownload?: string; saveOffline?: string; downloadNeedsPro?: string; downloaded?: string; downloadFailed?: string; downloadRemoved?: string;
+  verse?: string; versePlural?: string; arabicSize?: string; fontSizes?: { small: string; medium: string; large: string }; qari?: string; offlineUnavailable?: string;
 };
 type QiblaTx = {
   title: string; subtitle: string; deviceCompass: string; simMode: string;

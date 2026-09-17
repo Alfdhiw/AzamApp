@@ -5,6 +5,7 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withSeq
 import { useApp } from '@/src/AppContext';
 import { makeStyles, useTheme } from '@/src/theme';
 import { storage } from '@/src/utils/storage';
+import { blocker, isNativeBlocker } from '@/src/blocker';
 import { Badge, Button, Card, Icon, T } from './ui';
 import { PRAYER_ICONS } from './SocialDemo';
 
@@ -21,8 +22,19 @@ export function AdhanPlayer() {
   const fired = useRef('');
   useEffect(() => { if (Platform.OS !== 'web') setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: false }).catch(() => {}); }, []);
   useEffect(() => { control.playing = status.playing; control.listeners.forEach(fn => fn(status.playing)); }, [status.playing]);
+  // The imperative controls are intentionally shared with the adhan sheet.
+  // eslint-disable-next-line react-hooks/immutability
   control.stop = () => { try { player.pause(); player.seekTo(0); } catch { /* disposed */ } };
+  // eslint-disable-next-line react-hooks/immutability
   control.play = () => { try { player.seekTo(0); player.volume = 0.9; player.play(); } catch { /* disposed */ } };
+  useEffect(() => {
+    if (!isNativeBlocker) return;
+    let active = true;
+    blocker.getStatus().then(nativeStatus => {
+      if (active && nativeStatus.enabled && nativeStatus.serviceEnabled) control.stop();
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [settings?.blocker_enabled, settings?.adhan_sound]);
   useEffect(() => {
     if (!user || !settings?.adhan_sound || !prayers.data) return;
     const prayer = prayers.data.prayers.find((p: any) => p.time === localMinute);
@@ -32,6 +44,12 @@ export function AdhanPlayer() {
     (async () => {
       const played = await storage.getItem('adhan-played', '');
       if (played === key) return;
+      if (isNativeBlocker) {
+        const nativeStatus = await blocker.getStatus().catch(() => ({ supported: false, enabled: false, serviceEnabled: false }));
+        // Native AlarmManager/MediaPlayer is the only audio source while the
+        // Android blocker is ready. Keep this component as the fallback.
+        if (nativeStatus.enabled && nativeStatus.serviceEnabled) return;
+      }
       await storage.setItem('adhan-played', key);
       control.play();
       if (!modal) setModal({ type: 'adhan', prayer: prayer.name, time: prayer.time }); else notify(`Azan ${prayer.name} berkumandang.`);

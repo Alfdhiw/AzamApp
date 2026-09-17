@@ -1,0 +1,4 @@
+<resources>
+  <string name="azam_accessibility_service_name">Pemblokir aplikasi Azam</string>
+  <string name="azam_accessibility_service_description">Mendeteksi aplikasi yang dipilih dan menampilkan jeda salat sebelum azan.</string>
+</resources>

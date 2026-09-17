@@ -14,6 +14,15 @@ export const IMG = {
   instagram: require('../assets/images/gen/onboard_instagram.jpg'),
   timer: require('../assets/images/gen/onboard_timer.jpg'),
 };
+
+export const PRAYER_CARD_ASSETS = {
+  Subuh: require('../assets/images/prayer-cards/subuh.png'),
+  Zuhur: require('../assets/images/prayer-cards/zuhur.png'),
+  Asar: require('../assets/images/prayer-cards/asar.png'),
+  Magrib: require('../assets/images/prayer-cards/magrib.png'),
+  Isya: require('../assets/images/prayer-cards/isya.png'),
+} as const;
+
 export const LEVEL_COPY: Record<string, string> = {
   Awan: 'Langkah pertama yang berarti. Satu hari penuh lima waktu.',
   Bintang: 'Tujuh hari merawat niat. Kamu mulai bersinar.',

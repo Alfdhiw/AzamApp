@@ -8,6 +8,7 @@ import { openSettings, requestLocation, requestNotifications } from '@/src/permi
 import { Alarm, AlarmRepeat, DAY_SHORT, describeRepeat, localDay, nextFire, openSystemAlarm, showTime, untilText } from '@/src/alarms';
 import { cancelPrayerNotifications } from './PrayerNotifications';
 import { Button, Card, Icon, T, Tap } from './ui';
+import { blocker } from '@/src/blocker';
 
 export const CITIES = [
   { name: 'Jakarta', lat: -6.2088, lon: 106.8456 }, { name: 'Bandung', lat: -6.9175, lon: 107.6191 },
@@ -141,13 +142,31 @@ export function AlarmFormSheet() {
 }
 export const APP_CATEGORIES: { key: string; icon: string }[] = [{ key: 'Sosmed', icon: 'chatbubbles-outline' }, { key: 'Game', icon: 'game-controller-outline' }, { key: 'Video', icon: 'videocam-outline' }, { key: 'Belanja', icon: 'cart-outline' }, { key: 'Lainnya', icon: 'apps-outline' }];
 /** Add any app the user wants to pause — typed manually, or picked from installed apps on Android native builds. */
+export function BlockerPermissionSheet() {
+  const { setModal, notify } = useApp(); const s = useStyles(); const { colors } = useTheme();
+  const [status, setStatus] = useState<{ supported: boolean; serviceEnabled: boolean } | null>(null);
+  useEffect(() => { void blocker.getStatus().then(setStatus).catch(() => setStatus({ supported: true, serviceEnabled: false })); }, []);
+  const openSettings = async () => {
+    try { await blocker.openAccessibilitySettings(); setModal(null); }
+    catch { notify('Pengaturan Aksesibilitas belum dapat dibuka.'); }
+  };
+  return <View style={s.body} testID="blocker-permission-sheet">
+    <View style={s.centerIcon}><Icon name="shield-checkmark-outline" size={42} color={colors.brandPrimary} /></View>
+    <T size={16} weight="700" style={s.center}>Aktifkan pemblokiran sistem</T>
+    <T size={13} muted style={s.center}>Azam membutuhkan izin Aksesibilitas untuk mendeteksi aplikasi yang sedang dibuka dan menampilkan layar jeda di atasnya. Azam tidak membaca isi layar atau mengetik untukmu.</T>
+    {status && !status.supported ? <T size={12} color={colors.error} style={s.center}>Fitur ini tersedia di APK Android hasil EAS, bukan Expo Go.</T> : <Button testID="blocker-open-accessibility-button" title="Buka Pengaturan Aksesibilitas" icon="settings-outline" loading={!status} onPress={openSettings} />}
+    <Button testID="blocker-permission-cancel-button" title="Nanti saja" variant="secondary" onPress={() => setModal(null)} />
+  </View>;
+}
 export function AddAppSheet() {
-  const { settings, updateSettings, setModal, notify } = useApp(); const s = useStyles(); const { colors } = useTheme();
-  const [name, setName] = useState(''); const [category, setCategory] = useState('Sosmed'); const [installed, setInstalled] = useState<any[] | null>(null); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  const { settings, updateSettings, setModal, notify, modal } = useApp(); const s = useStyles(); const { colors } = useTheme();
+  const [name, setName] = useState(''); const [category, setCategory] = useState(modal?.category || 'Sosmed'); const [installed, setInstalled] = useState<any[] | null>(null); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const add = async (label: string, pkg = '') => {
     const trimmed = label.trim(); if (!trimmed) { setError('Tulis nama aplikasinya dulu.'); return; }
     if ([...(settings.custom_apps || []).map((a: any) => a.name.toLowerCase())].includes(trimmed.toLowerCase())) { setError('Aplikasi ini sudah ada di daftar.'); return; }
-    if (await updateSettings({ custom_apps: [...(settings.custom_apps || []), { name: trimmed, category, package: pkg }], blocked_apps: [...settings.blocked_apps, trimmed] })) { setModal(null); notify(`${trimmed} ditambahkan dan diblokir saat azan.`); }
+    if (Platform.OS === 'android' && !pkg) { setError('Pilih aplikasi dari daftar terpasang agar pemblokiran sistem dapat mengenali package aplikasi.'); return; }
+    const blockedPackages = Array.isArray(settings.blocked_packages) ? settings.blocked_packages : [];
+    if (await updateSettings({ custom_apps: [...(settings.custom_apps || []), { name: trimmed, category, package: pkg }], blocked_apps: [...settings.blocked_apps, trimmed], blocked_packages: pkg ? [...new Set([...blockedPackages, pkg])] : blockedPackages })) { setModal(null); notify(`${trimmed} ditambahkan dan diblokir saat azan.`); }
   };
   const loadInstalled = async () => {
     setBusy(true); setError('');
@@ -164,7 +183,7 @@ export function AddAppSheet() {
     <Button testID="add-app-save-button" title="Tambahkan & blokir" icon="add-circle-outline" onPress={() => add(name)} />
     {Platform.OS === 'android' && <Button testID="add-app-installed-button" title="Pilih dari aplikasi terpasang" icon="phone-portrait-outline" variant="secondary" loading={busy} onPress={loadInstalled} />}
     {installed && installed.slice(0, 80).map((app: any) => <Tap key={app.packageName} testID={`installed-app-${app.packageName}`} onPress={() => add(app.label, app.packageName)} style={s.appRow}>{app.icon ? <Image source={{ uri: `data:image/png;base64,${app.icon}` }} style={s.appIcon} /> : <View style={s.appIcon}><Icon name="apps-outline" size={20} color={colors.onBrandSecondary} /></View>}<T size={14} weight="600" style={{ flex: 1 }}>{app.label}</T><Icon name="add-circle-outline" size={20} color={colors.brandPrimary} /></Tap>)}
-    <T size={10} muted>Pemblokiran sistem penuh (Accessibility/Usage Access) hadir pada build native. Di Expo, jeda ditampilkan di dalam Azam.</T>
+    <T size={10} muted>{Platform.OS === 'android' ? 'Aplikasi pilihan akan dicegat di seluruh sistem setelah izin Aksesibilitas diaktifkan.' : 'Di web, jeda hanya ditampilkan sebagai demonstrasi di dalam Azam.'}</T>
   </View>;
 }
 const useStyles = makeStyles(c => ({
