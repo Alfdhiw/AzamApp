@@ -60,12 +60,23 @@ export function fileUrl(path?: string | null) {
   return path && token ? `${base()}/api/files/${path}?token=${encodeURIComponent(token)}` : null;
 }
 export async function uploadPhoto(uri: string, mimeType?: string | null, fileName?: string | null) {
+  const serviceUrl = base();
+  if (!serviceUrl) throw new Error('Alamat layanan belum tersedia. Silakan coba kembali.');
+  if (!token) throw new Error('Silakan hubungkan akun Google terlebih dahulu.');
   const form = new FormData();
-  const type = mimeType || 'image/jpeg'; const name = fileName || `photo.${type.split('/')[1] || 'jpg'}`;
+  const rawType = (mimeType || 'image/jpeg').split(';')[0].trim().toLowerCase();
+  const type = rawType === 'image/jpg' ? 'image/jpeg' : rawType;
+  const extension = type === 'image/jpeg' ? 'jpg' : (type.split('/')[1] || 'jpg');
+  const name = fileName || `photo.${extension}`;
   if (uri.startsWith('data:') || uri.startsWith('blob:')) form.append('file', await (await fetch(uri)).blob(), name);
   else form.append('file', { uri, type, name } as any);
-  const response = await fetch(`${base()}/api/profile/photo`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
-  const data = await response.json();
-  if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Foto belum dapat diunggah.');
+  const response = await fetch(`${serviceUrl}/api/profile/photo`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (response.status === 402) throw new Error('Kuota penyimpanan foto habis.');
+    if (response.status >= 500) throw new Error('Penyimpanan foto sedang tidak tersedia. Coba lagi sebentar.');
+    throw new Error(typeof data?.detail === 'string' ? data.detail : 'Foto belum dapat diunggah.');
+  }
+  if (!data) throw new Error('Respons penyimpanan foto tidak valid. Coba lagi sebentar.');
   return data;
 }

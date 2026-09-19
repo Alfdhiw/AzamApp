@@ -54,18 +54,19 @@ export function LocationSheet() {
 }
 
 export function NotificationSheet() {
-  const { settings, updateSettings, notify, setModal } = useApp(); const s = useStyles(); const { colors } = useTheme();
+  const { settings, updateSettings, notify, setModal, notificationPermission, refreshNotificationPermission } = useApp(); const s = useStyles(); const { colors } = useTheme();
   const [busy, setBusy] = useState(false); const [message, setMessage] = useState(''); const [blocked, setBlocked] = useState(false);
+  useEffect(() => { void refreshNotificationPermission(); }, [refreshNotificationPermission]);
   const request = async () => {
     setBusy(true);
     try {
       const result: any = await requestNotifications();
-      if (result.unsupported) { setMessage('Notifikasi perangkat tidak tersedia di pratinjau browser. Anda tetap dapat melihat seluruh jadwal salat.'); return; }
-      if (result.granted) { await updateSettings({ notifications: true }); setModal(null); notify('Izin notifikasi diaktifkan. Pengingat hari ini dijadwalkan.'); }
-      else { setBlocked(!result.canAskAgain); setMessage('Notifikasi belum diizinkan. Fitur salat dan bacaan tetap dapat digunakan.'); }
-    } catch { setMessage('Notifikasi belum tersedia pada perangkat ini. Anda tetap dapat melanjutkan.'); } finally { setBusy(false); }
+      if (result.unsupported) { await refreshNotificationPermission(); setMessage('Notifikasi perangkat tidak tersedia di pratinjau browser. Anda tetap dapat melihat seluruh jadwal salat.'); return; }
+      if (result.granted) { await updateSettings({ notifications: true }); await refreshNotificationPermission(); setModal(null); notify('Izin notifikasi diaktifkan. Pengingat hari ini dijadwalkan.'); }
+      else { await refreshNotificationPermission(); setBlocked(!result.canAskAgain); setMessage('Notifikasi belum diizinkan. Fitur salat dan bacaan tetap dapat digunakan.'); }
+    } catch { await refreshNotificationPermission(); setMessage('Notifikasi belum tersedia pada perangkat ini. Anda tetap dapat melanjutkan.'); } finally { setBusy(false); }
   };
-  return <View style={s.body}><View style={s.centerIcon}><Icon name="notifications-outline" size={43} color={colors.brandPrimary} /></View><T size={23} weight="800" style={s.center}>Pengingat untuk kembali.</T><T muted style={s.center}>Izinkan notifikasi agar Azam dapat mengingatkan waktu salat. Izin baru diminta setelah Anda menekan tombol di bawah.</T><Card><T size={12} muted>Pengingat salat dijadwalkan untuk sisa hari ini ketika Azam dibuka. Alarm dzikir yang kamu setel berbunyi sesuai tanggal & jamnya, juga saat aplikasi ditutup.</T></Card>
+  return <View style={s.body}><View style={s.centerIcon}><Icon name="notifications-outline" size={43} color={colors.brandPrimary} /></View><T size={23} weight="800" style={s.center}>Pengingat untuk kembali.</T><T muted style={s.center}>Izinkan notifikasi agar Azam dapat mengingatkan waktu salat. Izin baru diminta setelah Anda menekan tombol di bawah.</T><Card><T size={12} muted>Status perangkat: {notificationPermission === 'granted' ? 'aktif' : notificationPermission === 'denied' ? 'dicabut' : notificationPermission === 'unsupported' ? 'tidak tersedia' : 'belum diberikan'}.</T><T size={12} muted>Pengingat salat dijadwalkan untuk sisa hari ini ketika Azam dibuka. Alarm dzikir yang kamu setel berbunyi sesuai tanggal & jamnya, juga saat aplikasi ditutup.</T></Card>
     {message !== '' && <T testID="notification-status-message" size={12} color={colors.onBrandSecondary}>{message}</T>}
     <Button testID="notification-enable-button" title={settings.notifications ? 'Periksa izin notifikasi' : 'Izinkan notifikasi'} onPress={request} loading={busy} />
     {blocked && <Button testID="notification-open-settings-button" title="Buka Pengaturan" onPress={openSettings} variant="secondary" />}

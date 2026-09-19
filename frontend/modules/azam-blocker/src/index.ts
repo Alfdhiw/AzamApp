@@ -28,6 +28,8 @@ type NativeBlocker = {
   openAccessibilitySettings(): Promise<void>;
   completeCheckin(checkinId: string, completed: boolean): Promise<void>;
   clearConfig(): Promise<void>;
+  previewAdhan(): Promise<void>;
+  stopAdhanPreview(): Promise<void>;
 };
 
 let cachedNative: NativeBlocker | null | undefined;
@@ -61,4 +63,12 @@ export const blocker = {
   async clearConfig() {
     await nativeModule()?.clearConfig();
   },
+  async previewAdhan() {
+    await nativeModule()?.previewAdhan();
+  },
+  async stopAdhanPreview() {
+    await nativeModule()?.stopAdhanPreview();
+  },
 };
+
+export const isNativeBlockerModuleAvailable = () => !!nativeModule();

@@ -3,6 +3,22 @@ import * as Location from 'expo-location';
 import { storage } from './utils/storage';
 
 export const openSettings = () => Linking.openSettings();
+
+export type NotificationPermissionStatus = 'granted' | 'denied' | 'undetermined' | 'unsupported';
+
+/** Read the current OS permission separately from the user's Azam preference. */
+export async function getNotificationPermission(): Promise<NotificationPermissionStatus> {
+  if (Platform.OS === 'web') return 'unsupported';
+  try {
+    const Notifications = await import('expo-notifications');
+    const permission = await Notifications.getPermissionsAsync();
+    if (permission.granted) return 'granted';
+    return permission.canAskAgain ? 'undetermined' : 'denied';
+  } catch {
+    return 'unsupported';
+  }
+}
+
 export async function requestLocation() {
   let permission = await Location.getForegroundPermissionsAsync();
   if (permission.granted) return permission;

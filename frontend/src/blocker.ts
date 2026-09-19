@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
-import { blocker, type BlockerConfig, type BlockerScheduleEntry } from '../modules/azam-blocker/src';
+import { blocker, isNativeBlockerModuleAvailable, type BlockerConfig, type BlockerScheduleEntry } from '../modules/azam-blocker/src';
 
 export const BLOCKED_PACKAGE_MAP: Record<string, string[]> = {
   Instagram: ['com.instagram.android'],
@@ -119,4 +119,4 @@ export async function configureNativeBlocker(settings: any, schedule: BlockerSch
   await blocker.configure(config);
 }
 
-export { blocker };
+export { blocker, isNativeBlockerModuleAvailable };

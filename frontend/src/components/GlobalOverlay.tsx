@@ -16,6 +16,7 @@ import { LevelUpOverlay } from './LevelUp';
 import { LANGUAGES, useI18n } from '@/src/i18n';
 import { api } from '@/src/api';
 import { formatDateKey } from '@/src/utils/dateKeys';
+import { isNativeWidgetAvailable } from '@/src/widgets/widgetData';
 
 const STRINGS_ID_MODAL: Record<string, true> = { location: true, notifications: true, 'alarm-form': true, success: true, 'share-verse': true, 'share-progress': true, 'share-badge': true, day: true, ambient: true, adhan: true, 'add-app': true, 'blocker-permission': true, 'widget-preview': true, 'rakaat-preview': true, logout: true, language: true, profile: true };
 
@@ -32,6 +33,7 @@ function ProfileSheet() {
   const { user, setUser, setModal, notify } = useApp(); const s = useStyles(); const { t } = useI18n();
   const [name, setName] = useState(user.name); const [saving, setSaving] = useState(false);
   const save = async () => {
+    if (user.guest) { setModal({ type: 'link-google', title: t('auth.linkGoogleTitle'), reason: 'profile' }); return; }
     if (!name.trim()) return; setSaving(true);
     try { setUser(await api('/profile', { name: name.trim() }, 'PUT')); setModal(null); } catch (e: any) { notify(e.message); } finally { setSaving(false); }
   };
@@ -52,8 +54,8 @@ function DaySheet() {
   return <View style={s.body}><T size={14} muted>{formatDateKey(modal.date, settings?.timezone || 'Asia/Jakarta', 'id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</T><T muted size={12}>Ketuk untuk mencatat atau membatalkan catatan salat.</T>{checkinSyncState === 'error' && <T size={11} color={colors.error}>Sinkronisasi tertunda. Perubahan akan dicoba lagi ketika koneksi tersedia.</T>}{['Subuh', 'Zuhur', 'Asar', 'Magrib', 'Isya'].map(name => { const completed = names.includes(name); const pending = pendingCheckins?.find((item: any) => item.date === modal.date && item.prayer === name); return <Tap testID={`day-checkin-${name.toLowerCase()}`} disabled={checking} key={name} style={s.dayRow} onPress={() => checkin(name, modal.date)}><Icon name={completed ? 'checkmark-circle' : 'ellipse-outline'} color={completed ? colors.success : colors.borderStrong} /><View style={{ flex: 1, gap: 2 }}><T size={16} weight="600">{name}</T><T size={11} muted>{pending ? (pending.completed ? 'Menunggu sinkronisasi' : 'Pembatalan menunggu sinkronisasi') : completed ? 'Selesai' : 'Belum dicatat'}</T></View></Tap>; })}</View>;
 }
 function WidgetPreview() {
-  const { daily } = useApp(); const s = useStyles(); const { colors } = useTheme(); const [style, setStyle] = useState(0);
-  return <View style={s.body}><Badge text={Platform.OS === 'web' ? 'PRATINJAU DESAIN · WIDGET AKTIF DI BUILD NATIVE' : 'WIDGET LAYAR KUNCI & BERANDA'} gold={Platform.OS !== 'web'} /><T size={12} muted>{Platform.OS === 'web' ? 'Widget ayat harian dan hitung mundur azan tersedia setelah aplikasi dipasang dari build iOS/Android. Di Expo Go dan web, ini pratinjau desainnya.' : 'Tahan layar beranda atau layar kunci → tambah widget → pilih “Azam”. Ada dua pilihan: Seayat hari ini dan Hitung mundur azan. Data diperbarui setiap kali Azam dibuka.'}</T>
+  const { daily } = useApp(); const s = useStyles(); const { colors } = useTheme(); const [style, setStyle] = useState(0); const nativeWidget = isNativeWidgetAvailable();
+  return <View style={s.body}><Badge text={nativeWidget ? 'WIDGET NATIVE TERSEDIA' : 'PRATINJAU DESAIN · BUILD NATIVE DIPERLUKAN'} gold={nativeWidget} /><T size={12} muted>{nativeWidget ? 'Tahan layar beranda atau layar kunci → tambah widget → pilih “Azam”. Ada dua pilihan: Seayat hari ini dan Hitung mundur azan. Data diperbarui setiap kali Azam dibuka.' : 'Widget ayat harian dan hitung mundur azan tersedia setelah aplikasi dipasang dari APK native. Di web dan Expo Go, ini hanya pratinjau desain.'}</T>
     <ImageBackground source={style === 1 ? IMG.heroBirds : IMG.shareBg} style={s.widgetPhone} imageStyle={{ borderRadius: 32 }}><T size={13} color={colors.heroMuted}>Senin, perjalanan yang baru</T><T size={60} weight="700" color={colors.heroInk}>05.00</T><View style={s.widgetCard}><T size={10} color={colors.heroMuted}>SEAYAT HARI INI</T>{daily.data ? <><T arabic size={22} color={colors.heroInk} style={s.center}>{daily.data.teksArab}</T><T size={11} color={colors.heroMuted} style={s.center}>{daily.data.teksIndonesia}</T><T size={10} color={colors.gold}>QS. {daily.data.surah} : {daily.data.nomorAyat}</T></> : <T muted>Ayat dimuat ketika koneksi tersedia.</T>}</View></ImageBackground>
     <View style={s.optionsRow}>{['Langit', 'Burung'].map((name, index) => <Button key={name} testID={`widget-style-${index}`} style={{ flex: 1 }} title={name} variant={style === index ? 'primary' : 'secondary'} onPress={() => setStyle(index)} />)}</View>
   </View>;

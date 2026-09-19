@@ -11,7 +11,9 @@ import { api, uploadPhoto } from '@/src/api';
 import { LANGUAGES, useI18n } from '@/src/i18n';
 import { startTrialPatch, trialInfo } from '@/src/pro';
 import { Avatar } from '@/src/components/Avatar';
-import { playAdhanPreview } from '@/src/components/AdhanPlayer';
+import { playAdhanPreview, stopAdhan } from '@/src/components/AdhanPlayer';
+import { blocker, isNativeBlockerModuleAvailable } from '@/src/blocker';
+import { isNativeWidgetAvailable } from '@/src/widgets/widgetData';
 import { Badge, Button, Card, Icon, IconBox, Page, Section, T, Tap } from '@/src/components/ui';
 
 function SettingRow({ icon, title, value, onPress, testID, children, gold }: any) {
@@ -22,8 +24,10 @@ function SettingRow({ icon, title, value, onPress, testID, children, gold }: any
 function ProfilePhoto() {
   const { user, setUser, notify, setModal } = useApp(); const { t } = useI18n(); const s = useStyles(); const { colors } = useTheme();
   const [busy, setBusy] = useState(false); const queryClient = useQueryClient();
+  const requireGoogle = () => setModal({ type: 'link-google', title: t('auth.linkGoogleTitle'), reason: 'profile' });
   const pick = async () => {
     if (busy) return;
+    if (user.guest) { requireGoogle(); return; }
     const ImagePicker = await import('expo-image-picker');
     if (Platform.OS !== 'web') {
       let permission = await ImagePicker.getMediaLibraryPermissionsAsync();
@@ -33,15 +37,23 @@ function ProfilePhoto() {
     const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.8 });
     if (result.canceled || !result.assets?.[0]) return;
     setBusy(true);
-    try { const asset = result.assets[0]; const next = await uploadPhoto(asset.uri, asset.mimeType, asset.fileName); setUser(next); queryClient.invalidateQueries({ queryKey: ['me'] }); notify(t('settings.photoSaved')); }
+    try {
+      const asset = result.assets[0];
+      const mimeType = (asset.mimeType || 'image/jpeg').split(';')[0].trim().toLowerCase();
+      const extension = mimeType === 'image/jpeg' ? 'jpg' : (mimeType.split('/')[1] || 'jpg');
+      const fileName = asset.fileName || `profile-${Date.now()}.${extension}`;
+      const next = await uploadPhoto(asset.uri, mimeType, fileName);
+      setUser(next); queryClient.invalidateQueries({ queryKey: ['me'] }); notify(t('settings.photoSaved'));
+    }
     catch (e: any) { notify(e.message); } finally { setBusy(false); }
   };
   const remove = async () => {
+    if (user.guest) { requireGoogle(); return; }
     if (busy) return; setBusy(true);
     try { setUser(await api('/profile/photo', undefined, 'DELETE')); notify(t('settings.photoRemoved')); } catch (e: any) { notify(e.message); } finally { setBusy(false); }
   };
   return <View style={s.photoCol}>
-    <Tap testID="settings-photo-button" onPress={pick} style={s.avatarWrap} accessibilityLabel={t('settings.changePhoto')}>
+    <Tap testID="settings-photo-button" onPress={pick} style={s.avatarWrap} accessibilityLabel={user.guest ? t('auth.linkGoogleTitle') : t('settings.changePhoto')}>
       <Avatar name={user.name} photoPath={user.photo_path} size={72} testID="settings-avatar" />
       <View style={s.camBadge}>{busy ? <ActivityIndicator size="small" color={colors.onBrandPrimary} /> : <Icon name="camera" size={13} color={colors.onBrandPrimary} />}</View>
     </Tap>
@@ -49,26 +61,49 @@ function ProfilePhoto() {
   </View>;
 }
 export function Settings() {
-  const { user, settings, updateSettings, setModal, go, setShowIntro, lastTab, alarms, notify } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { t } = useI18n();
+  const { user, settings, updateSettings, setModal, go, setShowIntro, lastTab, alarms, notify, notificationPermission, refreshNotificationPermission } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { t } = useI18n();
+  useEffect(() => { void refreshNotificationPermission(); }, [refreshNotificationPermission]);
   const gender = settings.gender === 'wanita' ? t('settings.female') : settings.gender === 'pria' ? t('settings.male') : t('settings.unset');
   const language = LANGUAGES.find(l => l.key === settings.language) || LANGUAGES[0];
   const switchTrack = { false: colors.solidStrong, true: colors.brandPrimary };
   const trial = trialInfo(settings); const pro = !!settings.pro_preview;
+  const requireGoogle = () => setModal({ type: 'link-google', title: t('auth.linkGoogleTitle'), reason: 'profile' });
+  const nativeModuleAvailable = Platform.OS === 'android' && isNativeBlockerModuleAvailable();
+  const nativeWidgetAvailable = isNativeWidgetAvailable();
+  const notificationValue = !settings.notifications ? t('settings.notifOff') : notificationPermission === 'granted' ? t('settings.notifGranted') : notificationPermission === 'denied' ? t('settings.notifDenied') : notificationPermission === 'unsupported' ? t('settings.notifUnsupported') : t('settings.notifUndetermined');
   const toggleDark = (v: boolean) => { if (!pro) { notify(t('pro.needTrial')); go('pro'); return; } updateSettings({ dark: v }); };
-  const testAdhan = () => {
+  const toggleAdhan = async (value: boolean) => {
+    if (!value) {
+      stopAdhan();
+      await blocker.stopAdhanPreview().catch(() => {});
+    }
+    await updateSettings({ adhan_sound: value });
+  };
+  const testAdhan = async () => {
     if (!settings.adhan_sound) { notify(t('settings.adhanTestOff')); return; }
+    stopAdhan();
+    try {
+      await blocker.stopAdhanPreview();
+      if (nativeModuleAvailable) {
+        await blocker.previewAdhan();
+        notify(t('settings.adhanTestNative'));
+        return;
+      }
+    } catch {
+      // Expo Go and a native build without the module use the in-app fallback.
+    }
     playAdhanPreview();
-    notify(t('settings.adhanTestPlaying'));
+    notify(t('settings.adhanTestFallback'));
   };
   return <Page title={t('settings.title')} back={lastTab} subtitle={t('settings.subtitle')}>
     {user.guest && <Card style={s.groupCard}><SettingRow testID="settings-link-google-button" icon="logo-google" title={t('settings.linkGoogle')} value={t('settings.linkGoogleSub')} onPress={() => setModal({ type: 'link-google', title: t('auth.linkGoogleTitle') })} /></Card>}
-    <Card style={s.profile} testID="settings-profile-card"><ProfilePhoto /><View style={{ flex: 1, gap: 2 }}><T size={18} weight="800" testID="settings-user-name">{user.name}</T><T size={11} muted>{user.guest ? t('settings.guest') : user.email}</T><Tap testID="settings-edit-name-button" onPress={() => setModal({ type: 'profile' })} style={s.editName}><Icon name="pencil" size={12} color={colors.onBrandSecondary} /><T size={11} weight="700" color={colors.onBrandSecondary}>{t('settings.editName')}</T></Tap></View><Badge text={pro ? `PRO · ${trial.daysLeft} ${t('common.days').toUpperCase()}` : 'SAHABAT'} gold={pro} /></Card>
+    <Card style={s.profile} testID="settings-profile-card"><ProfilePhoto /><View style={{ flex: 1, gap: 2 }}><T size={18} weight="800" testID="settings-user-name">{user.name}</T><T size={11} muted>{user.guest ? t('settings.guest') : user.email}</T><Tap testID="settings-edit-name-button" onPress={user.guest ? requireGoogle : () => setModal({ type: 'profile' })} style={s.editName}><Icon name={user.guest ? 'lock-closed-outline' : 'pencil'} size={12} color={colors.onBrandSecondary} /><T size={11} weight="700" color={colors.onBrandSecondary}>{t('settings.editName')}</T></Tap></View><Badge text={pro ? `PRO · ${trial.daysLeft} ${t('common.days').toUpperCase()}` : 'SAHABAT'} gold={pro} /></Card>
     <Tap testID="settings-pro-button" style={s.proBanner} onPress={() => go('pro')}><ImageBackground source={IMG.heroBirds} style={s.proBg} imageStyle={{ borderRadius: 26 }}><LinearGradient colors={[colors.heroShade, colors.transparent]} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={s.proShade} /><View style={{ flex: 1, gap: 8, padding: 20, maxWidth: '72%' }}><Badge text="AZAM PRO" gold icon="sparkles" light /><T size={19} weight="800" color={colors.heroInk}>{t('settings.proBanner')}</T><T size={11} color={colors.goldText}>{t('settings.proLink')}</T></View></ImageBackground></Tap>
     <View style={s.group}><Section title={t('settings.worship')} /><Card style={s.groupCard}>
       <SettingRow testID="settings-location-button" icon="location-outline" title={t('settings.location')} value={`${settings.city} · Kemenag RI`} onPress={() => setModal({ type: 'location' })} />
-      <SettingRow testID="settings-notifications-button" icon="notifications-outline" title={t('settings.notifications')} value={settings.notifications ? t('settings.notifOn') : t('settings.notifOff')} onPress={() => setModal({ type: 'notifications' })} />
-      <View style={s.settingRow}><IconBox name="volume-high-outline" size={40} icon={19} /><View style={{ flex: 1 }}><T size={13} weight="600">{t('settings.adhan')}</T><T size={10} muted>{settings.adhan_sound ? t('settings.adhanOn') : t('settings.adhanOff')}</T></View><Switch testID="settings-adhan-switch" value={!!settings.adhan_sound} onValueChange={(v) => updateSettings({ adhan_sound: v })} trackColor={switchTrack} thumbColor={colors.white} ios_backgroundColor={colors.solidStrong} /></View>
-      <Button testID="settings-adhan-test-button" title={t('settings.adhanTest')} icon="play-circle-outline" variant="secondary" size="sm" onPress={testAdhan} />
+      <SettingRow testID="settings-notifications-button" icon="notifications-outline" title={t('settings.notifications')} value={notificationValue} onPress={() => setModal({ type: 'notifications' })} />
+      <View style={s.settingRow}><IconBox name="volume-high-outline" size={40} icon={19} /><View style={{ flex: 1 }}><T size={13} weight="600">{t('settings.adhan')}</T><T size={10} muted>{settings.adhan_sound ? t('settings.adhanOn') : t('settings.adhanOff')}</T></View><Switch testID="settings-adhan-switch" value={!!settings.adhan_sound} onValueChange={(v) => void toggleAdhan(v)} trackColor={switchTrack} thumbColor={colors.white} ios_backgroundColor={colors.solidStrong} /></View>
+      <Button testID="settings-adhan-test-button" title={t('settings.adhanTest')} icon="play-circle-outline" variant="secondary" size="sm" onPress={() => void testAdhan()} />
       <SettingRow testID="settings-sunnah-button" icon="moon-outline" gold title={t('settings.sunnah')} value={t('settings.sunnahValue', { n: (settings.sunnah_reminders || []).length })} onPress={() => go('sunnah')} />
       <SettingRow testID="settings-reminder-button" icon="hourglass-outline" title={t('settings.blockBefore')} value={t('settings.blockValue', { n: settings.reminder_minutes })} onPress={() => go('focus')} />
       <SettingRow testID="settings-alarm-button" icon="alarm-outline" title={t('settings.alarm')} value={t('settings.alarmValue', { n: (alarms.data || []).filter((a: any) => a.enabled).length })} onPress={() => go('alarms')} />
@@ -79,13 +114,13 @@ export function Settings() {
       <SettingRow testID="settings-language-button" icon="language-outline" title={t('settings.language')} value={`${language.native} · ${language.label}`} onPress={() => setModal({ type: 'language' })}><View style={s.langPill}><T size={10} weight="800" color={colors.onBrandSecondary}>{language.flag}</T></View></SettingRow>
       <View style={s.settingRow}><IconBox name="moon-outline" size={40} icon={19} bg={pro ? undefined : colors.goldSoft} color={pro ? undefined : colors.goldText} /><View style={{ flex: 1 }}><T size={13} weight="600">{t('settings.dark')}</T><T size={10} muted>{t('settings.darkSub')}</T></View><Switch testID="settings-dark-theme-switch" value={settings.dark} onValueChange={toggleDark} trackColor={switchTrack} thumbColor={colors.white} ios_backgroundColor={colors.solidStrong} /></View>
       <SettingRow testID="settings-ambient-button" icon="rainy-outline" title={t('settings.ambient')} value={t('settings.ambientValue', { r: Math.round(settings.rain_volume * 100), c: Math.round(settings.cat_volume * 100) })} onPress={() => setModal({ type: 'ambient' })} />
-      <SettingRow testID="settings-widget-button" icon="grid-outline" title={t('settings.widget')} value={t('settings.widgetSub')} onPress={() => setModal({ type: 'widget-preview' })} />
+      <SettingRow testID="settings-widget-button" icon="grid-outline" title={t('settings.widget')} value={nativeWidgetAvailable ? t('settings.widgetNative') : t('settings.widgetPreview')} onPress={() => setModal({ type: 'widget-preview' })} />
       <SettingRow testID="settings-ads-button" icon="megaphone-outline" title={t('settings.ads')} value={t('settings.adsSub')} onPress={() => setModal({ type: 'info', title: 'Ruang iklan', message: 'Versi ini belum menampilkan iklan dan belum terhubung ke jaringan iklan. Opsi bebas iklan direncanakan untuk Azam Pro.' })} />
     </Card></View>
     <View style={s.group}><Section title={t('settings.about')} /><Card style={s.groupCard}>
       <SettingRow testID="settings-guide-button" icon="play-circle-outline" title={t('settings.guide')} onPress={() => setShowIntro(true)} />
       <SettingRow testID="settings-privacy-button" icon="shield-checkmark-outline" title={t('settings.privacy')} onPress={() => setModal({ type: 'info', title: 'Privasi & sumber data', message: 'Azam menyimpan pengaturan, foto profil, dan catatan salat pada server untuk sesi Anda. Foto profil disimpan di penyimpanan terkelola dan hanya dapat dilihat oleh akun Anda. Koordinat dikirim ke AlAdhan untuk perhitungan jadwal; lokasi tidak dilacak di latar belakang. Al-Qur’an dan terjemahan Indonesia berasal dari EQuran.id. Login Google menggunakan Firebase dan session aplikasi dikelola oleh backend Azam. Tidak ada rekaman suara yang dikirim pada versi ini.\n\nSuara azan: “Adhan wiki” dari Wikimedia Commons, lisensi CC BY-SA 3.0. Kalender Hijriah: perhitungan Umm al-Qura.' })} />
-      <SettingRow testID="settings-version-button" icon="information-circle-outline" title={t('settings.version')} value={t('settings.versionSub')} onPress={() => setModal({ type: 'info', title: 'Tentang versi ini', message: 'Fitur aktif: jadwal salat dengan suara azan, pengingat salat sunah (Pro), Al-Qur’an, arah kiblat, catatan salat, kalender & hari besar Islam, pencapaian, panduan Haji & Umrah bertahap, alarm dzikir dengan tanggal & jam (berbunyi lewat notifikasi HP), suasana tenang, mode malam, foto profil, dan 4 bahasa antarmuka. Pemblokir aplikasi, widget sistem, dan penghitung rakaat otomatis masih memerlukan integrasi native. Semua demonstrasi diberi label.' })} />
+      <SettingRow testID="settings-version-button" icon="information-circle-outline" title={t('settings.version')} value={t('settings.versionSub')} onPress={() => setModal({ type: 'info', title: 'Tentang versi ini', message: 'Fitur yang tersedia: jadwal salat, suara azan, Al-Qur’an, kiblat, progress, alarm, suasana tenang, mode malam, foto profil, bahasa, widget native pada APK, dan pemblokir sistem Android dengan Accessibility Service. Pembayaran Pro, suara premium tambahan, iklan, dan penghitung rakaat otomatis belum tersedia. Di web dan Expo Go, widget serta pemblokir tetap berupa preview/demonstrasi.' })} />
     </Card></View>
     <Button testID="settings-logout-button" title={t('settings.logout')} variant="secondary" icon="log-out-outline" onPress={() => setModal({ type: 'logout' })} />
     <T style={{ textAlign: 'center' }} size={10} muted>{t('settings.footer')}</T>

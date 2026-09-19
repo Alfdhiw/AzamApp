@@ -47,5 +47,15 @@ class AzamBlockerModule : Module() {
       AzamScheduleWorker.cancel(context)
       AzamAccessibilityService.instance?.clearOverlay()
     }
+
+    AsyncFunction("previewAdhan") {
+      val context = requireNotNull(appContext.reactContext)
+      AzamAdhanPlaybackService.preview(context)
+    }
+
+    AsyncFunction("stopAdhanPreview") {
+      val context = requireNotNull(appContext.reactContext)
+      AzamAdhanPlaybackService.stop(context)
+    }
   }
 }

@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from hijridate import Gregorian, Hijri
 from motor.motor_asyncio import AsyncIOMotorClient
+from bson import Binary
 from pymongo.errors import DuplicateKeyError
 from pydantic import BaseModel, Field, model_validator
 
@@ -60,10 +61,13 @@ async def lifespan(_app):
     await db.sunnah_logs.create_index([('user_id', 1), ('date', 1), ('key', 1)], unique=True)
     await db.quran_bookmarks.create_index([('user_id', 1), ('surah', 1), ('verse', 1)], unique=True)
     await db.quran_bookmarks.create_index([('user_id', 1), ('created_at', -1)])
-    try:
-        await run_in_threadpool(init_storage)
-    except Exception as e:  # storage stays lazy-initialised on first upload
-        print('object storage init deferred:', e)
+    if os.environ.get('EMERGENT_LLM_KEY'):
+        try:
+            await run_in_threadpool(init_storage)
+        except Exception as e:  # storage stays lazy-initialised on first upload
+            print('object storage init deferred:', e)
+    else:
+        print('object storage key not configured; profile photos use MongoDB fallback')
     yield
     await http.aclose()
     await push_http.aclose()
@@ -202,6 +206,13 @@ async def current_user(authorization: str | None = Header(default=None)):
     return user
 
 
+async def persisted_user(user=Depends(current_user)):
+    """Profile identity changes require a recoverable Google-backed account."""
+    if user.get('guest'):
+        raise HTTPException(403, 'Hubungkan akun Google terlebih dahulu untuk mengubah profil.')
+    return user
+
+
 async def issue_session(user):
     token = secrets.token_urlsafe(40)
     await db.sessions.update_one({'session_token': token}, {'$set': {
@@ -311,20 +322,20 @@ async def logout(user=Depends(current_user), authorization: str = Header()):
     return Data(data={'ok': True})
 
 
-# ---- Profile: display name + photo stored in Emergent object storage (served only to its owner). ----
+# ---- Profile: display name + private photo storage (served only to its owner). ----
 from storage import get_object, init_storage, put_object  # noqa: E402
 
 IMAGE_TYPES = {'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic'}
 
 
 @router.put('/profile', response_model=User)
-async def update_profile(body: Profile, user=Depends(current_user)):
+async def update_profile(body: Profile, user=Depends(persisted_user)):
     await db.users.update_one({'user_id': user['user_id']}, {'$set': {'name': body.name.strip()}})
     return User(**{**user, 'name': body.name.strip()})
 
 
 @router.post('/profile/photo', response_model=User)
-async def upload_photo(file: UploadFile = File(...), user=Depends(current_user)):
+async def upload_photo(file: UploadFile = File(...), user=Depends(persisted_user)):
     content_type = (file.content_type or '').split(';')[0].strip().lower()
     if content_type not in IMAGE_TYPES:
         raise HTTPException(422, 'Gunakan foto JPG, PNG, atau WEBP.')
@@ -332,18 +343,39 @@ async def upload_photo(file: UploadFile = File(...), user=Depends(current_user))
     if len(data) > 6 * 1024 * 1024:
         raise HTTPException(422, 'Ukuran foto maksimal 6 MB.')
     path = f'azam-app-blocker/uploads/{user["user_id"]}/{uuid4().hex}.{IMAGE_TYPES[content_type]}'
+    result = None
+    storage_error = None
+    # Keep managed object storage when configured. Local/Vercel deployments that
+    # do not have the integration key use MongoDB as a private, durable fallback.
+    if os.environ.get('EMERGENT_LLM_KEY'):
+        try:
+            result = await run_in_threadpool(put_object, path, data, content_type)
+        except Exception as e:  # requests.HTTPError or connection error
+            storage_error = e
+            status = getattr(getattr(e, 'response', None), 'status_code', None)
+            if status == 402:
+                raise HTTPException(402, 'Kuota penyimpanan habis.') from e
+
+    photo_path = result['path'] if result else path
+    photo_doc = {
+        'user_id': user['user_id'], 'path': photo_path, 'content_type': content_type,
+        'size': len(data), 'created_at': datetime.now(timezone.utc).isoformat(),
+        'deleted_at': None, 'storage': 'managed' if result else 'mongo',
+    }
+    if not result:
+        photo_doc['data'] = Binary(data)
     try:
-        result = await run_in_threadpool(put_object, path, data, content_type)
-    except Exception as e:  # requests.HTTPError or connection error
-        status = getattr(getattr(e, 'response', None), 'status_code', None)
-        raise HTTPException(402 if status == 402 else 503, 'Kuota penyimpanan habis.' if status == 402 else 'Foto belum dapat diunggah. Coba lagi sebentar.')
-    await db.users.update_one({'user_id': user['user_id']}, {'$set': {'photo_path': result['path']}})
-    await db.photos.insert_one({'user_id': user['user_id'], 'path': result['path'], 'content_type': content_type, 'size': len(data), 'created_at': datetime.now(timezone.utc).isoformat(), 'deleted_at': None})
-    return User(**{**user, 'photo_path': result['path']})
+        await db.photos.insert_one(photo_doc)
+        await db.users.update_one({'user_id': user['user_id']}, {'$set': {'photo_path': photo_path}})
+    except Exception as e:
+        # Do not replace a working photo if neither storage backend could save
+        # the new one. The existing profile remains untouched.
+        raise HTTPException(503, 'Foto belum dapat diunggah. Coba lagi sebentar.') from (storage_error or e)
+    return User(**{**user, 'photo_path': photo_path})
 
 
 @router.delete('/profile/photo', response_model=User)
-async def remove_photo(user=Depends(current_user)):
+async def remove_photo(user=Depends(persisted_user)):
     await db.users.update_one({'user_id': user['user_id']}, {'$set': {'photo_path': None}})
     await db.photos.update_many({'user_id': user['user_id'], 'deleted_at': None}, {'$set': {'deleted_at': datetime.now(timezone.utc).isoformat()}})
     return User(**{**user, 'photo_path': None})
@@ -356,6 +388,11 @@ async def get_file(path: str, token: str | None = None, authorization: str | Non
     owned = await db.photos.find_one({'user_id': user['user_id'], 'path': path, 'deleted_at': None}, {'_id': 0})
     if not owned:
         raise HTTPException(404, 'Berkas tidak ditemukan.')
+    if owned.get('storage') == 'mongo':
+        data = owned.get('data')
+        if data is None:
+            raise HTTPException(404, 'Berkas tidak ditemukan.')
+        return Response(content=bytes(data), media_type=owned.get('content_type') or 'application/octet-stream', headers={'Cache-Control': 'private, max-age=3600'})
     try:
         content, content_type = await run_in_threadpool(get_object, path)
     except Exception:

@@ -5,12 +5,8 @@ Covers:
 - Guest auth still returns token.
 - GET /api/settings default language='id', sunnah_reminders=[].
 - PUT /api/settings persists language='en' + sunnah_reminders=['tahajud','dhuha']; invalid language -> 422.
-- POST /api/profile/photo (PNG multipart) returns User with photo_path.
-- GET /api/files/{path}?token=<owner-token> -> 200 image/png.
-- GET /api/files/{path}?token=<other-user-token> -> 404.
-- POST /api/profile/photo with text/plain -> 422.
-- DELETE /api/profile/photo -> photo_path null.
-- PUT /api/profile {name:'Tester'} -> name updated, /auth/me reflects.
+- Guest profile mutations are rejected until the account is linked to Google.
+- Linked-account profile mutations are covered by the deployed auth integration tests.
 """
 
 from __future__ import annotations
@@ -58,11 +54,6 @@ def token(base_url: str):
     return _guest(base_url)
 
 
-@pytest.fixture
-def other_token(base_url: str):
-    return _guest(base_url)
-
-
 def _auth(t: str) -> dict:
     return {"Authorization": f"Bearer {t}"}
 
@@ -103,18 +94,14 @@ def test_settings_invalid_language_returns_422(base_url, token):
 
 # ---- Profile: rename -------------------------------------------------------
 
-def test_profile_rename_persists(base_url, token):
+def test_guest_profile_rename_requires_google(base_url, token):
     r = requests.put(f"{base_url}/api/profile", json={"name": "Tester"}, headers=_auth(token), timeout=15)
-    assert r.status_code == 200, r.text[:200]
-    assert r.json()["name"] == "Tester"
-
-    me = requests.get(f"{base_url}/api/auth/me", headers=_auth(token), timeout=15).json()
-    assert me["name"] == "Tester"
+    assert r.status_code == 403, r.text[:200]
 
 
 # ---- Profile: photo upload + serve ----------------------------------------
 
-def test_photo_upload_and_serve(base_url, token, other_token):
+def test_guest_photo_upload_requires_google(base_url, token):
     png = _tiny_png()
 
     # Upload PNG
@@ -124,39 +111,15 @@ def test_photo_upload_and_serve(base_url, token, other_token):
         files={"file": ("p.png", io.BytesIO(png), "image/png")},
         timeout=30,
     )
-    # Storage might be unavailable in the container; treat 503/402 as SKIP so the test isn't a false failure.
-    if r.status_code in (402, 503):
-        pytest.skip(f"Object storage not available: {r.status_code} {r.text[:120]}")
-    assert r.status_code == 200, r.text[:200]
-    user = r.json()
-    photo_path = user.get("photo_path")
-    assert photo_path, "photo_path missing from response"
-
-    # Owner can fetch with ?token=
-    got = requests.get(f"{base_url}/api/files/{photo_path}", params={"token": token}, timeout=15)
-    assert got.status_code == 200
-    assert got.headers.get("content-type", "").startswith("image/")
-
-    # Different user's token -> 404 (not 403; matches soft-hide pattern)
-    other = requests.get(f"{base_url}/api/files/{photo_path}", params={"token": other_token}, timeout=15)
-    assert other.status_code == 404
-
-    # DELETE clears photo_path
-    d = requests.delete(f"{base_url}/api/profile/photo", headers=_auth(token), timeout=15)
-    assert d.status_code == 200
-    assert d.json().get("photo_path") is None
-
-    # After delete, owner also gets 404 on the previous path (soft-deleted photo doc)
-    gone = requests.get(f"{base_url}/api/files/{photo_path}", params={"token": token}, timeout=15)
-    assert gone.status_code == 404
+    assert r.status_code == 403, r.text[:200]
 
 
-def test_photo_upload_wrong_mime_returns_422(base_url, token):
+def test_guest_photo_upload_is_rejected_before_mime_validation(base_url, token):
     r = requests.post(
         f"{base_url}/api/profile/photo",
         headers=_auth(token),
         files={"file": ("hi.txt", io.BytesIO(b"hello"), "text/plain")},
         timeout=15,
     )
-    assert r.status_code == 422
+    assert r.status_code == 403
     assert isinstance(r.json().get("detail"), str)

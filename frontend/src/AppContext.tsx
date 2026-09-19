@@ -8,6 +8,7 @@ import { enqueueOfflineMutation, syncOfflineMutations } from './offline-mutation
 import { storage } from './utils/storage';
 import { setColorScheme } from './theme';
 import { setLanguage } from './i18n';
+import { getNotificationPermission, type NotificationPermissionStatus } from './permissions';
 import { blocker as nativeBlocker, checkinId, configureNativeBlocker, isNativeBlocker, scheduleEntries } from './blocker';
 import { TRIAL_DAYS } from './pro';
 
@@ -23,6 +24,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [showIntro, setShowIntro] = useState(false);
   const [authError, setAuthError] = useState('');
   const [settings, setSettings] = useState<any>(null);
+  const [notificationPermission, setNotificationPermission] = useState<NotificationPermissionStatus>('undetermined');
   const settingsRef = useRef<any>(null);
   const [screen, setScreen] = useState<ScreenName>('home');
   const [surah, setSurah] = useState(1);
@@ -43,6 +45,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const notify = useCallback((text: string) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     setToast(text); toastTimer.current = setTimeout(() => setToast(''), 4200);
+  }, []);
+  const refreshNotificationPermission = useCallback(async () => {
+    const status = await getNotificationPermission();
+    setNotificationPermission(status);
+    return status;
   }, []);
   const syncOffline = useCallback(async (userId: string) => {
     const queued = await readPendingCheckins(userId);
@@ -106,7 +113,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     onUnauthorized(() => {
       void nativeBlocker.clearConfig().catch(() => {});
       setOfflineUser(null); void storage.removeItem(USER_CACHE_KEY);
-      setUser(null); setSettings(null); setBlockerSchedule([]); setPendingCheckins([]); setCheckinSyncState('idle'); settingsRef.current = null; queryClient.clear();
+      setUser(null); setSettings(null); setNotificationPermission('undetermined'); setBlockerSchedule([]); setPendingCheckins([]); setCheckinSyncState('idle'); settingsRef.current = null; queryClient.clear();
     });
     (async () => {
       setIntroDone(!!(await storage.getItem(INTRO_KEY, false)));
@@ -137,6 +144,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => { clearInterval(timer); if (toastTimer.current) clearTimeout(toastTimer.current); if (snoozeTimer.current) clearTimeout(snoozeTimer.current); if (readingProgressTimer.current) clearTimeout(readingProgressTimer.current); };
   }, [loadSettings, queryClient]);
+  useEffect(() => {
+    if (!user?.user_id) return;
+    const timer = setTimeout(() => { void refreshNotificationPermission(); }, 0);
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') void refreshNotificationPermission();
+    });
+    return () => { clearTimeout(timer); subscription.remove(); };
+  }, [user?.user_id, refreshNotificationPermission]);
   const guest = async () => {
     setLoading(true); setAuthError('');
     try { await accept(await api('/auth/guest', {})); } catch (e: any) { setAuthError(e.message); } finally { setLoading(false); }
@@ -191,7 +206,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try { await signOutGoogle(); } catch { /* Local cleanup always runs. */ }
     try { await nativeBlocker.clearConfig(); } catch { /* Native cleanup is best effort. */ }
     await storage.secureRemove(TOKEN_KEY); await storage.removeItem(USER_CACHE_KEY); setOfflineUser(null);
-    setToken(''); setUser(null); setSettings(null); setBlockerSchedule([]); setPendingCheckins([]); setCheckinSyncState('idle'); settingsRef.current = null;
+    setToken(''); setUser(null); setSettings(null); setNotificationPermission('undetermined'); setBlockerSchedule([]); setPendingCheckins([]); setCheckinSyncState('idle'); settingsRef.current = null;
     setModal(null); setScreen('home'); setColorScheme('light'); setLanguage('id'); queryClient.clear();
   };
   const day = dayInZone(settings?.timezone, now);
@@ -485,7 +500,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notify('Pengingat demonstrasi muncul dalam 5 menit selama sesi Azam tetap terbuka.');
     snoozeTimer.current = setTimeout(() => setModal({ type: 'blocker' }), 5 * 60 * 1000);
   };
-  return <Context.Provider value={{ user, setUser, loading, authError, guest, google, linkGoogle, logout, settings, updateSettings, updateReadingProgress, syncOffline, pendingCheckins, checkinSyncState, screen, go, lastTab, surah, readerVerse, read, introDone, showIntro, setShowIntro, finishIntro,
+  return <Context.Provider value={{ user, setUser, loading, authError, guest, google, linkGoogle, logout, settings, updateSettings, updateReadingProgress, syncOffline, pendingCheckins, checkinSyncState, notificationPermission, refreshNotificationPermission, screen, go, lastTab, surah, readerVerse, read, introDone, showIntro, setShowIntro, finishIntro,
     toast, notify, modal, setModal, now, day, localMinute, month, setMonth, events, progress, prayers, tomorrowPrayers, daily, checkin, checking, snooze, alarms, saveAlarm, removeAlarm,
     blockerSchedule, blockerScheduleLoading, blockerScheduleLoaded }}>{children}</Context.Provider>;
 }

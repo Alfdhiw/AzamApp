@@ -5,6 +5,17 @@ export const WIDGET_DATA_KEY = 'azam-widget-data';
 export const APP_GROUP = 'group.com.emergent.qurandaily.fst79v';
 export const ANDROID_WIDGETS = { ayat: 'AzamAyat', azan: 'AzamAzan' } as const;
 
+/** True only in an Android native build that contains the widget module. */
+export function isNativeWidgetAvailable() {
+  if (Platform.OS !== 'android') return false;
+  try {
+    require('react-native-android-widget');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export type WidgetData = {
   city: string; timezone: string;
   prayers: { name: string; time: string }[];

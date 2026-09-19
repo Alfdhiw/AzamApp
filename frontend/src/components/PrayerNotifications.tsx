@@ -14,7 +14,7 @@ export async function cancelPrayerNotifications() {
   await storage.setItem(IDS_KEY, [] as any);
 }
 export function PrayerNotifications() {
-  const { settings, prayers, day, notify } = useApp();
+  const { settings, prayers, day, notify, notificationPermission } = useApp();
   const data = prayers.data;
   useEffect(() => {
     if (Platform.OS === 'web' || !settings?.notifications || !data) return;
@@ -22,7 +22,10 @@ export function PrayerNotifications() {
     (async () => {
       const n = await import('expo-notifications');
       const permission = await n.getPermissionsAsync();
-      if (!permission.granted) return;
+      if (!permission.granted) {
+        await cancelPrayerNotifications();
+        return;
+      }
       const nativeStatus = isNativeBlocker
         ? await blocker.getStatus().catch(() => ({ supported: false, enabled: false, serviceEnabled: false }))
         : { supported: false, enabled: false, serviceEnabled: false };
@@ -49,6 +52,6 @@ export function PrayerNotifications() {
       await storage.setItem(IDS_KEY, ids as any);
     })().catch(() => notify('Pengingat perangkat belum dapat dijadwalkan. Jadwal salat tetap tersedia.'));
     return () => { cancelled = true; };
-  }, [settings?.notifications, settings?.blocker_enabled, settings?.adhan_sound, data, day, notify]);
+  }, [settings?.notifications, settings?.blocker_enabled, settings?.adhan_sound, notificationPermission, data, day, notify]);
   return null;
 }
