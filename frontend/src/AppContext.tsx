@@ -3,7 +3,7 @@ import { AppState, Platform } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, cacheOfflineResponse, dayInZone, onUnauthorized, setOfflineUser, setToken, TOKEN_KEY } from './api';
 import { signInWithGoogle, signOutGoogle } from './auth/firebase';
-import { applyLocalCheckin, applyPendingCheckins, cacheProgress, enqueueCheckin, loadCachedProgress, readPendingCheckins, syncPendingCheckins, type PrayerName } from './checkin-offline';
+import { applyLocalCheckin, applyPendingCheckins, cacheProgress, cacheProgressSummary, enqueueCheckin, loadCachedProgress, loadCachedProgressSummary, readPendingCheckins, syncPendingCheckins, type PendingCheckin, type PrayerName } from './checkin-offline';
 import { enqueueOfflineMutation, syncOfflineMutations } from './offline-mutations';
 import { storage } from './utils/storage';
 import { setColorScheme } from './theme';
@@ -38,18 +38,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [blockerSchedule, setBlockerSchedule] = useState<any[]>([]);
   const [blockerScheduleLoading, setBlockerScheduleLoading] = useState(false);
   const [blockerScheduleLoaded, setBlockerScheduleLoaded] = useState(false);
+  const [pendingCheckins, setPendingCheckins] = useState<PendingCheckin[]>([]);
+  const [checkinSyncState, setCheckinSyncState] = useState<'idle' | 'syncing' | 'pending' | 'error'>('idle');
   const notify = useCallback((text: string) => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
     setToast(text); toastTimer.current = setTimeout(() => setToast(''), 4200);
   }, []);
   const syncOffline = useCallback(async (userId: string) => {
-    const [checkins, mutations] = await Promise.all([syncPendingCheckins(userId), syncOfflineMutations(userId)]);
-    if (checkins.synced) await queryClient.invalidateQueries({ queryKey: ['progress', userId] });
-    if (mutations.synced) {
-      await queryClient.invalidateQueries({ queryKey: ['alarms', userId] });
-      await queryClient.invalidateQueries({ queryKey: ['sunnah-status', userId] });
+    const queued = await readPendingCheckins(userId);
+    if (queued.length) setCheckinSyncState('syncing');
+    try {
+      const [checkins, mutations] = await Promise.all([syncPendingCheckins(userId), syncOfflineMutations(userId)]);
+      const remaining = await readPendingCheckins(userId);
+      setPendingCheckins(remaining);
+      setCheckinSyncState(checkins.error ? 'error' : remaining.length ? 'pending' : 'idle');
+      if (checkins.synced) await queryClient.invalidateQueries({ queryKey: ['progress', userId] });
+      if (mutations.synced) {
+        await queryClient.invalidateQueries({ queryKey: ['alarms', userId] });
+        await queryClient.invalidateQueries({ queryKey: ['sunnah-status', userId] });
+      }
+      return { checkins, mutations };
+    } catch (error) {
+      const remaining = await readPendingCheckins(userId);
+      setPendingCheckins(remaining);
+      setCheckinSyncState(remaining.length ? 'error' : 'idle');
+      throw error;
     }
-    return { checkins, mutations };
   }, [queryClient]);
   const persistSettings = useCallback(async (userId: string, value: any) => {
     settingsRef.current = value;
@@ -92,7 +106,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     onUnauthorized(() => {
       void nativeBlocker.clearConfig().catch(() => {});
       setOfflineUser(null); void storage.removeItem(USER_CACHE_KEY);
-      setUser(null); setSettings(null); setBlockerSchedule([]); settingsRef.current = null; queryClient.clear();
+      setUser(null); setSettings(null); setBlockerSchedule([]); setPendingCheckins([]); setCheckinSyncState('idle'); settingsRef.current = null; queryClient.clear();
     });
     (async () => {
       setIntroDone(!!(await storage.getItem(INTRO_KEY, false)));
@@ -177,7 +191,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try { await signOutGoogle(); } catch { /* Local cleanup always runs. */ }
     try { await nativeBlocker.clearConfig(); } catch { /* Native cleanup is best effort. */ }
     await storage.secureRemove(TOKEN_KEY); await storage.removeItem(USER_CACHE_KEY); setOfflineUser(null);
-    setToken(''); setUser(null); setSettings(null); setBlockerSchedule([]); settingsRef.current = null;
+    setToken(''); setUser(null); setSettings(null); setBlockerSchedule([]); setPendingCheckins([]); setCheckinSyncState('idle'); settingsRef.current = null;
     setModal(null); setScreen('home'); setColorScheme('light'); setLanguage('id'); queryClient.clear();
   };
   const day = dayInZone(settings?.timezone, now);
@@ -194,9 +208,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         value = await loadCachedProgress(user.user_id, month);
         if (!value) throw error;
       }
+      if (!Array.isArray(value.completed_dates)) {
+        const summary = await loadCachedProgressSummary(user.user_id);
+        if (summary) {
+          value = {
+            ...value,
+            completed_dates: summary.completedDates,
+            streak: summary.streak,
+            best: summary.best,
+            total: summary.total,
+            complete_days: summary.completeDays,
+            levels: summary.levels,
+          };
+        }
+      }
       const pending = await readPendingCheckins(user.user_id);
+      setPendingCheckins(pending);
       const withPending = applyPendingCheckins(value, pending, day) || value;
       await cacheProgress(user.user_id, month, withPending);
+      await cacheProgressSummary(user.user_id, withPending);
       return withPending;
     },
     enabled: !!user,
@@ -221,6 +251,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       removeOnlineListener();
     };
   }, [user?.user_id, syncOffline]);
+  useEffect(() => {
+    if (!user?.user_id) return;
+    void readPendingCheckins(user.user_id).then(items => {
+      setPendingCheckins(items);
+      setCheckinSyncState(items.length ? 'pending' : 'idle');
+    });
+  }, [user?.user_id]);
   useEffect(() => {
     if (!user?.user_id) return;
     let disposed = false;
@@ -424,10 +461,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const completed = !(date === day ? progress.data?.today : progress.data?.calendar?.[date])?.includes(name);
     try {
       if (!user?.user_id) throw new Error('Sesi pengguna belum tersedia.');
-      await enqueueCheckin(user.user_id, { date, prayer: name as PrayerName, completed });
-      const nextProgress = applyLocalCheckin(progress.data, date, name as PrayerName, completed, day);
+      const basePrayers = (date === day ? progress.data?.today : progress.data?.calendar?.[date]) || [];
+      await enqueueCheckin(user.user_id, { date, prayer: name as PrayerName, completed, basePrayers: basePrayers as PrayerName[] });
+      const nextProgress = applyLocalCheckin(progress.data, date, name as PrayerName, completed, day, basePrayers as PrayerName[]);
       queryClient.setQueryData(['progress', user.user_id, month, day], nextProgress);
       await cacheProgress(user.user_id, month, nextProgress);
+      await cacheProgressSummary(user.user_id, nextProgress);
+      setPendingCheckins(await readPendingCheckins(user.user_id));
+      setCheckinSyncState('pending');
       if (isNativeBlocker) void nativeBlocker.completeCheckin(checkinId(date, name), completed).catch(() => {});
       // Do not await the network here: tapping remains instant while offline.
       void syncOffline(user.user_id).catch(() => {});
@@ -444,7 +485,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notify('Pengingat demonstrasi muncul dalam 5 menit selama sesi Azam tetap terbuka.');
     snoozeTimer.current = setTimeout(() => setModal({ type: 'blocker' }), 5 * 60 * 1000);
   };
-  return <Context.Provider value={{ user, setUser, loading, authError, guest, google, linkGoogle, logout, settings, updateSettings, updateReadingProgress, syncOffline, screen, go, lastTab, surah, readerVerse, read, introDone, showIntro, setShowIntro, finishIntro,
+  return <Context.Provider value={{ user, setUser, loading, authError, guest, google, linkGoogle, logout, settings, updateSettings, updateReadingProgress, syncOffline, pendingCheckins, checkinSyncState, screen, go, lastTab, surah, readerVerse, read, introDone, showIntro, setShowIntro, finishIntro,
     toast, notify, modal, setModal, now, day, localMinute, month, setMonth, events, progress, prayers, tomorrowPrayers, daily, checkin, checking, snooze, alarms, saveAlarm, removeAlarm,
     blockerSchedule, blockerScheduleLoading, blockerScheduleLoaded }}>{children}</Context.Provider>;
 }

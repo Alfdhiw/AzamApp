@@ -15,6 +15,7 @@ import { ShareComposer } from './ShareComposer';
 import { LevelUpOverlay } from './LevelUp';
 import { LANGUAGES, useI18n } from '@/src/i18n';
 import { api } from '@/src/api';
+import { formatDateKey } from '@/src/utils/dateKeys';
 
 const STRINGS_ID_MODAL: Record<string, true> = { location: true, notifications: true, 'alarm-form': true, success: true, 'share-verse': true, 'share-progress': true, 'share-badge': true, day: true, ambient: true, adhan: true, 'add-app': true, 'blocker-permission': true, 'widget-preview': true, 'rakaat-preview': true, logout: true, language: true, profile: true };
 
@@ -46,9 +47,9 @@ export function Toast() {
   return <View testID="app-toast" accessibilityLiveRegion="polite" style={[s.toast, { bottom: (aboveTabs ? 100 : 24) + insets.bottom }]}><T size={12} style={s.toastText}>{toast}</T></View>;
 }
 function DaySheet() {
-  const { modal, progress, checkin, checking, day } = useApp(); const s = useStyles(); const { colors } = useTheme();
-  const names = (modal.date === day ? progress.data?.today : progress.data?.calendar[modal.date]) || [];
-  return <View style={s.body}><T size={14} muted>{new Date(`${modal.date}T12:00:00`).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</T><T muted size={12}>Ketuk untuk mencatat atau membatalkan catatan salat.</T>{['Subuh', 'Zuhur', 'Asar', 'Magrib', 'Isya'].map(name => <Tap testID={`day-checkin-${name.toLowerCase()}`} disabled={checking} key={name} style={s.dayRow} onPress={() => checkin(name, modal.date)}><Icon name={names.includes(name) ? 'checkmark-circle' : 'ellipse-outline'} color={names.includes(name) ? colors.success : colors.borderStrong} /><T size={16} weight="600" style={{ flex: 1 }}>{name}</T><T size={11} muted>{names.includes(name) ? 'Selesai' : 'Belum dicatat'}</T></Tap>)}</View>;
+  const { modal, progress, checkin, checking, day, settings, pendingCheckins, checkinSyncState } = useApp(); const s = useStyles(); const { colors } = useTheme();
+  const names = (modal.date === day ? progress.data?.today : progress.data?.calendar?.[modal.date]) || [];
+  return <View style={s.body}><T size={14} muted>{formatDateKey(modal.date, settings?.timezone || 'Asia/Jakarta', 'id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</T><T muted size={12}>Ketuk untuk mencatat atau membatalkan catatan salat.</T>{checkinSyncState === 'error' && <T size={11} color={colors.error}>Sinkronisasi tertunda. Perubahan akan dicoba lagi ketika koneksi tersedia.</T>}{['Subuh', 'Zuhur', 'Asar', 'Magrib', 'Isya'].map(name => { const completed = names.includes(name); const pending = pendingCheckins?.find((item: any) => item.date === modal.date && item.prayer === name); return <Tap testID={`day-checkin-${name.toLowerCase()}`} disabled={checking} key={name} style={s.dayRow} onPress={() => checkin(name, modal.date)}><Icon name={completed ? 'checkmark-circle' : 'ellipse-outline'} color={completed ? colors.success : colors.borderStrong} /><View style={{ flex: 1, gap: 2 }}><T size={16} weight="600">{name}</T><T size={11} muted>{pending ? (pending.completed ? 'Menunggu sinkronisasi' : 'Pembatalan menunggu sinkronisasi') : completed ? 'Selesai' : 'Belum dicatat'}</T></View></Tap>; })}</View>;
 }
 function WidgetPreview() {
   const { daily } = useApp(); const s = useStyles(); const { colors } = useTheme(); const [style, setStyle] = useState(0);

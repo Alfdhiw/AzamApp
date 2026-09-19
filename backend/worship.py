@@ -129,16 +129,36 @@ def register_routes(router, db, http, current_user, Data, get_settings):
     @router.get('/progress', response_model=Data)
     async def progress(month: str = Query(pattern=r'^\d{4}-\d{2}$'), user=Depends(current_user)):
         try:
-            date.fromisoformat(f'{month}-01')
+            month_start = date.fromisoformat(f'{month}-01')
         except ValueError:
             raise HTTPException(422, 'Bulan tidak valid.')
-        logs = await db.logs.find({'user_id': user['user_id']}, {'_id': 0}).to_list(50000)
+
+        # Aggregate to one row per date instead of loading every log into the
+        # API process. This keeps the response correct for long-lived accounts
+        # and avoids the old 50,000-log truncation.
+        day_rows = await db.logs.aggregate([
+            {'$match': {'user_id': user['user_id']}},
+            {'$group': {
+                '_id': '$date',
+                'prayers': {'$addToSet': '$prayer'},
+                'count': {'$sum': 1},
+            }},
+            {'$project': {'_id': 0, 'date': '$_id', 'prayers': 1, 'count': 1}},
+        ]).to_list(length=None)
+
         grouped = {}
-        for log in logs:
-            grouped.setdefault(log['date'], []).append(log['prayer'])
+        total = 0
+        for row in day_rows:
+            names = set(row.get('prayers') or [])
+            grouped[row['date']] = [name for name in PRAYERS if name in names]
+            total += int(row.get('count') or 0)
+
         settings = await get_settings(user)
         today = datetime.now(ZoneInfo(settings.timezone)).date()
-        full = {day for day, names in grouped.items() if len(names) == 5}
+        full = {
+            day for day, names in grouped.items()
+            if set(names) == set(PRAYERS) and len(names) == len(PRAYERS)
+        }
         cursor = today if today.isoformat() in full else today - timedelta(days=1)
         streak = 0
         while cursor.isoformat() in full:
@@ -153,8 +173,13 @@ def register_routes(router, db, http, current_user, Data, get_settings):
             previous = d
         levels = [{'name': 'Awan', 'days': 1, 'icon': 'cloud'}, {'name': 'Bintang', 'days': 7, 'icon': 'star'},
                   {'name': 'Purnama', 'days': 30, 'icon': 'moon'}, {'name': 'Syams', 'days': 100, 'icon': 'sunny'}]
-        return Data(data={'streak': streak, 'best': best, 'total': len(logs), 'complete_days': len(full),
+        next_month = (month_start.replace(day=28) + timedelta(days=4)).replace(day=1)
+        month_start_key = month_start.isoformat()
+        next_month_key = next_month.isoformat()
+        recent_start_key = (today - timedelta(days=6)).isoformat()
+        return Data(data={'streak': streak, 'best': best, 'total': total, 'complete_days': len(full),
                           'today': grouped.get(today.isoformat(), []), 'date': today.isoformat(),
-                          'recent': {d: p for d, p in grouped.items() if (today - timedelta(days=6)).isoformat() <= d <= today.isoformat()},
-                          'calendar': {d: p for d, p in grouped.items() if d.startswith(month)},
+                          'recent': {d: p for d, p in grouped.items() if recent_start_key <= d <= today.isoformat()},
+                          'calendar': {d: p for d, p in grouped.items() if month_start_key <= d < next_month_key},
+                          'completed_dates': sorted(full),
                           'levels': [{**level, 'unlocked': best >= level['days']} for level in levels]})
