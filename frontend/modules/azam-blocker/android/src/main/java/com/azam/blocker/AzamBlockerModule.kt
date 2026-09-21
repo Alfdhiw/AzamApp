@@ -25,6 +25,16 @@ class AzamBlockerModule : Module() {
       )
     }
 
+    AsyncFunction("getAlarmTimingStatus") {
+      val context = requireNotNull(appContext.reactContext)
+      AzamDzikirAlarmScheduler.timingStatus(context)
+    }
+
+    AsyncFunction("openExactAlarmSettings") {
+      val context = requireNotNull(appContext.reactContext)
+      AzamDzikirAlarmScheduler.openExactAlarmSettings(context)
+    }
+
     AsyncFunction("openAccessibilitySettings") {
       val context = requireNotNull(appContext.reactContext)
       context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
@@ -44,6 +54,7 @@ class AzamBlockerModule : Module() {
       val context = requireNotNull(appContext.reactContext)
       BlockerStore.clear(context)
       AzamAdhanScheduler.cancel(context)
+      AzamDzikirAlarmScheduler.clear(context)
       AzamScheduleWorker.cancel(context)
       AzamAccessibilityService.instance?.clearOverlay()
     }
@@ -56,6 +67,54 @@ class AzamBlockerModule : Module() {
     AsyncFunction("stopAdhanPreview") {
       val context = requireNotNull(appContext.reactContext)
       AzamAdhanPlaybackService.stop(context)
+    }
+
+    AsyncFunction("pauseAdhanPreview") {
+      val context = requireNotNull(appContext.reactContext)
+      AzamAdhanPlaybackService.pausePreview(context)
+    }
+
+    AsyncFunction("resumeAdhanPreview") {
+      val context = requireNotNull(appContext.reactContext)
+      AzamAdhanPlaybackService.resumePreview(context)
+    }
+
+    AsyncFunction("getAdhanPreviewStatus") {
+      val context = requireNotNull(appContext.reactContext)
+      AzamAdhanPlaybackService.previewStatus(context)
+    }
+
+    AsyncFunction("speakDzikir") { text: String ->
+      val context = requireNotNull(appContext.reactContext)
+      AzamDzikirSpeech.speak(context, text)
+    }
+
+    AsyncFunction("stopDzikir") {
+      AzamDzikirSpeech.stop()
+    }
+
+    AsyncFunction("getDzikirSpeechStatus") {
+      AzamDzikirSpeech.status()
+    }
+
+    AsyncFunction("configureDzikirAlarms") { payload: String ->
+      val context = requireNotNull(appContext.reactContext)
+      AzamDzikirAlarmScheduler.configure(context, payload)
+    }
+
+    AsyncFunction("scheduleDzikirSnooze") { alarmId: String, label: String, phrase: String, audioUri: String, seconds: Long ->
+      val context = requireNotNull(appContext.reactContext)
+      AzamDzikirAlarmScheduler.scheduleSnooze(context, alarmId, label, phrase, audioUri, seconds)
+    }
+
+    AsyncFunction("stopDzikirAlarm") {
+      val context = requireNotNull(appContext.reactContext)
+      AzamDzikirAlarmService.stop(context)
+    }
+
+    AsyncFunction("clearDzikirAlarms") {
+      val context = requireNotNull(appContext.reactContext)
+      AzamDzikirAlarmScheduler.clear(context)
     }
   }
 }

@@ -11,7 +11,7 @@ import { api, uploadPhoto } from '@/src/api';
 import { LANGUAGES, useI18n } from '@/src/i18n';
 import { startTrialPatch, trialInfo } from '@/src/pro';
 import { Avatar } from '@/src/components/Avatar';
-import { playAdhanPreview, stopAdhan } from '@/src/components/AdhanPlayer';
+import { pauseAdhanPreview, playAdhanPreview, resumeAdhanPreview, stopAdhan, useAdhanPreviewState, type AdhanPreviewState } from '@/src/components/AdhanPlayer';
 import { blocker, isNativeBlockerModuleAvailable } from '@/src/blocker';
 import { isNativeWidgetAvailable } from '@/src/widgets/widgetData';
 import { Badge, Button, Card, Icon, IconBox, Page, Section, T, Tap } from '@/src/components/ui';
@@ -61,7 +61,7 @@ function ProfilePhoto() {
   </View>;
 }
 export function Settings() {
-  const { user, settings, updateSettings, setModal, go, setShowIntro, lastTab, alarms, notify, notificationPermission, refreshNotificationPermission } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { t } = useI18n();
+  const { user, settings, updateSettings, setModal, go, setShowIntro, alarms, notify, notificationPermission, refreshNotificationPermission } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { t } = useI18n();
   useEffect(() => { void refreshNotificationPermission(); }, [refreshNotificationPermission]);
   const gender = settings.gender === 'wanita' ? t('settings.female') : settings.gender === 'pria' ? t('settings.male') : t('settings.unset');
   const language = LANGUAGES.find(l => l.key === settings.language) || LANGUAGES[0];
@@ -70,22 +70,45 @@ export function Settings() {
   const requireGoogle = () => setModal({ type: 'link-google', title: t('auth.linkGoogleTitle'), reason: 'profile' });
   const nativeModuleAvailable = Platform.OS === 'android' && isNativeBlockerModuleAvailable();
   const nativeWidgetAvailable = isNativeWidgetAvailable();
+  const fallbackPreviewState = useAdhanPreviewState();
+  const [previewSource, setPreviewSource] = useState<'native' | 'fallback' | null>(null);
+  const [nativePreviewState, setNativePreviewState] = useState<AdhanPreviewState>('idle');
+  const previewState = previewSource === 'native' ? nativePreviewState : previewSource === 'fallback' ? fallbackPreviewState : 'idle';
+  useEffect(() => {
+    if (!nativeModuleAvailable) return;
+    let active = true;
+    const sync = async () => {
+      try {
+        const status = await blocker.getAdhanPreviewStatus();
+        if (active) setNativePreviewState(status.active ? (status.playing ? 'playing' : 'paused') : 'idle');
+      } catch { /* Older APKs do not expose preview status; the new build does. */ }
+    };
+    void sync();
+    const timer = setInterval(() => void sync(), 600);
+    return () => { active = false; clearInterval(timer); };
+  }, [nativeModuleAvailable]);
   const notificationValue = !settings.notifications ? t('settings.notifOff') : notificationPermission === 'granted' ? t('settings.notifGranted') : notificationPermission === 'denied' ? t('settings.notifDenied') : notificationPermission === 'unsupported' ? t('settings.notifUnsupported') : t('settings.notifUndetermined');
   const toggleDark = (v: boolean) => { if (!pro) { notify(t('pro.needTrial')); go('pro'); return; } updateSettings({ dark: v }); };
   const toggleAdhan = async (value: boolean) => {
     if (!value) {
-      stopAdhan();
-      await blocker.stopAdhanPreview().catch(() => {});
+      await stopPreview();
     }
     await updateSettings({ adhan_sound: value });
   };
+  const stopPreview = async () => {
+    stopAdhan();
+    await blocker.stopAdhanPreview().catch(() => {});
+    setPreviewSource(null);
+    setNativePreviewState('idle');
+  };
   const testAdhan = async () => {
     if (!settings.adhan_sound) { notify(t('settings.adhanTestOff')); return; }
-    stopAdhan();
+    await stopPreview();
     try {
-      await blocker.stopAdhanPreview();
       if (nativeModuleAvailable) {
         await blocker.previewAdhan();
+        setPreviewSource('native');
+        setNativePreviewState('playing');
         notify(t('settings.adhanTestNative'));
         return;
       }
@@ -93,9 +116,20 @@ export function Settings() {
       // Expo Go and a native build without the module use the in-app fallback.
     }
     playAdhanPreview();
+    setPreviewSource('fallback');
     notify(t('settings.adhanTestFallback'));
   };
-  return <Page title={t('settings.title')} back={lastTab} subtitle={t('settings.subtitle')}>
+  const pausePreview = async () => {
+    if (previewSource === 'native') {
+      try { await blocker.pauseAdhanPreview(); setNativePreviewState('paused'); } catch { notify(t('settings.adhanTestFallback')); }
+    } else if (previewSource === 'fallback') pauseAdhanPreview();
+  };
+  const resumePreview = async () => {
+    if (previewSource === 'native') {
+      try { await blocker.resumeAdhanPreview(); setNativePreviewState('playing'); } catch { notify(t('settings.adhanTestFallback')); }
+    } else if (previewSource === 'fallback') resumeAdhanPreview();
+  };
+  return <Page title={t('settings.title')} subtitle={t('settings.subtitle')}>
     {user.guest && <Card style={s.groupCard}><SettingRow testID="settings-link-google-button" icon="logo-google" title={t('settings.linkGoogle')} value={t('settings.linkGoogleSub')} onPress={() => setModal({ type: 'link-google', title: t('auth.linkGoogleTitle') })} /></Card>}
     <Card style={s.profile} testID="settings-profile-card"><ProfilePhoto /><View style={{ flex: 1, gap: 2 }}><T size={18} weight="800" testID="settings-user-name">{user.name}</T><T size={11} muted>{user.guest ? t('settings.guest') : user.email}</T><Tap testID="settings-edit-name-button" onPress={user.guest ? requireGoogle : () => setModal({ type: 'profile' })} style={s.editName}><Icon name={user.guest ? 'lock-closed-outline' : 'pencil'} size={12} color={colors.onBrandSecondary} /><T size={11} weight="700" color={colors.onBrandSecondary}>{t('settings.editName')}</T></Tap></View><Badge text={pro ? `PRO · ${trial.daysLeft} ${t('common.days').toUpperCase()}` : 'SAHABAT'} gold={pro} /></Card>
     <Tap testID="settings-pro-button" style={s.proBanner} onPress={() => go('pro')}><ImageBackground source={IMG.heroBirds} style={s.proBg} imageStyle={{ borderRadius: 26 }}><LinearGradient colors={[colors.heroShade, colors.transparent]} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={s.proShade} /><View style={{ flex: 1, gap: 8, padding: 20, maxWidth: '72%' }}><Badge text="AZAM PRO" gold icon="sparkles" light /><T size={19} weight="800" color={colors.heroInk}>{t('settings.proBanner')}</T><T size={11} color={colors.goldText}>{t('settings.proLink')}</T></View></ImageBackground></Tap>
@@ -103,7 +137,11 @@ export function Settings() {
       <SettingRow testID="settings-location-button" icon="location-outline" title={t('settings.location')} value={`${settings.city} · Kemenag RI`} onPress={() => setModal({ type: 'location' })} />
       <SettingRow testID="settings-notifications-button" icon="notifications-outline" title={t('settings.notifications')} value={notificationValue} onPress={() => setModal({ type: 'notifications' })} />
       <View style={s.settingRow}><IconBox name="volume-high-outline" size={40} icon={19} /><View style={{ flex: 1 }}><T size={13} weight="600">{t('settings.adhan')}</T><T size={10} muted>{settings.adhan_sound ? t('settings.adhanOn') : t('settings.adhanOff')}</T></View><Switch testID="settings-adhan-switch" value={!!settings.adhan_sound} onValueChange={(v) => void toggleAdhan(v)} trackColor={switchTrack} thumbColor={colors.white} ios_backgroundColor={colors.solidStrong} /></View>
-      <Button testID="settings-adhan-test-button" title={t('settings.adhanTest')} icon="play-circle-outline" variant="secondary" size="sm" onPress={() => void testAdhan()} />
+      {previewState === 'idle' ? <Button testID="settings-adhan-test-button" title={t('settings.adhanTest')} icon="play-circle-outline" variant="secondary" size="sm" onPress={() => void testAdhan()} />
+        : <View style={s.adhanPreviewControls}>
+          <Button testID="settings-adhan-pause-button" title={previewState === 'paused' ? t('settings.adhanResume') : t('settings.adhanPause')} icon={previewState === 'paused' ? 'play-circle-outline' : 'pause-circle-outline'} variant="secondary" size="sm" style={{ flex: 1 }} onPress={() => void (previewState === 'paused' ? resumePreview() : pausePreview())} />
+          <Button testID="settings-adhan-stop-button" title={t('settings.adhanStop')} icon="stop-circle-outline" variant="danger" size="sm" style={{ flex: 1 }} onPress={() => void stopPreview()} />
+        </View>}
       <SettingRow testID="settings-sunnah-button" icon="moon-outline" gold title={t('settings.sunnah')} value={t('settings.sunnahValue', { n: (settings.sunnah_reminders || []).length })} onPress={() => go('sunnah')} />
       <SettingRow testID="settings-reminder-button" icon="hourglass-outline" title={t('settings.blockBefore')} value={t('settings.blockValue', { n: settings.reminder_minutes })} onPress={() => go('focus')} />
       <SettingRow testID="settings-alarm-button" icon="alarm-outline" title={t('settings.alarm')} value={t('settings.alarmValue', { n: (alarms.data || []).filter((a: any) => a.enabled).length })} onPress={() => go('alarms')} />
@@ -128,7 +166,7 @@ export function Settings() {
 }
 
 export function Pro() {
-  const { settings, updateSettings, setModal, go, notify, lastTab } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { t } = useI18n();
+  const { settings, updateSettings, setModal, go, notify } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { t } = useI18n();
   const trial = trialInfo(settings); const pro = !!settings.pro_preview;
   const startTrial = async () => { if (await updateSettings(startTrialPatch())) notify(t('pro.trialStarted')); };
   const shimmer = useSharedValue(0);
@@ -146,7 +184,7 @@ export function Pro() {
     { icon: 'radio', title: t('pro.f.rakaat'), text: t('pro.f.rakaatText'), badge: t('pro.f.concept'), action: () => setModal({ type: 'rakaat-preview' }), available: false },
   ];
   const compare = [[t('pro.c.basic'), true, true], [t('pro.c.ambient'), true, true], [t('pro.c.sunnah'), false, true], [t('settings.alarm'), false, true], [t('pro.c.dark'), false, true], [t('pro.c.sound'), false, true], [t('pro.c.verse'), false, true], [t('pro.c.hajj'), false, true], [t('pro.c.ads'), false, true]];
-  return <Page title={t('pro.title')} back={lastTab === 'home' ? 'settings' : lastTab} subtitle={t('pro.subtitle')}>
+  return <Page title={t('pro.title')} subtitle={t('pro.subtitle')}>
     <ImageBackground source={IMG.heroBirds} style={s.proHero} imageStyle={{ borderRadius: 28 }} testID="pro-hero"><LinearGradient colors={[colors.transparent, colors.overlay, colors.heroShade]} style={s.proShade} />
       <Animated.View pointerEvents="none" style={[s.shimmer, glow]}><LinearGradient colors={[colors.transparent, colors.goldSoft, colors.transparent]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ flex: 1 }} /></Animated.View>
       <View style={{ padding: 20, gap: 8 }}><Badge text={pro ? t('pro.trialBadge', { n: trial.daysLeft }) : t('pro.heroBadge')} gold icon="sparkles" light /><T size={30} weight="800" color={colors.heroInk} style={{ letterSpacing: -1, lineHeight: 36 }}>{t('pro.heroTitle')}</T><T size={12} color={colors.heroMuted}>{t('pro.heroText')}</T></View></ImageBackground>
@@ -165,7 +203,7 @@ export function Pro() {
 }
 
 const useStyles = makeStyles(c => ({
-  profile: { flexDirection: 'row', alignItems: 'center', gap: 13, padding: 16 }, photoCol: { alignItems: 'center', gap: 2 }, avatarWrap: { width: 72, height: 72 },
+  profile: { flexDirection: 'row', alignItems: 'center', gap: 13, padding: 16 }, photoCol: { alignItems: 'center', gap: 2 }, avatarWrap: { width: 72, height: 72 }, adhanPreviewControls: { flexDirection: 'row', gap: 8 },
   camBadge: { position: 'absolute', right: -2, bottom: -2, width: 26, height: 26, borderRadius: 13, backgroundColor: c.brandPrimary, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: c.surface },
   editName: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 28, alignSelf: 'flex-start' }, langPill: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, backgroundColor: c.brandSecondary },
   proBanner: { borderRadius: 26, overflow: 'hidden' }, proBg: { minHeight: 150, justifyContent: 'center' }, proShade: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, borderRadius: 26 },

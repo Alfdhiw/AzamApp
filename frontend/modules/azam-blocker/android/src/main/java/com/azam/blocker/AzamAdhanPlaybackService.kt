@@ -175,6 +175,14 @@ class AzamAdhanPlaybackService : Service() {
     }
   }
 
+  private fun pausePreviewPlayback() {
+    if (previewing) runCatching { mediaPlayer?.pause() }
+  }
+
+  private fun resumePreviewPlayback() {
+    if (previewing) runCatching { mediaPlayer?.start() }
+  }
+
   private fun audioAttributes() = AudioAttributes.Builder()
     .setUsage(AudioAttributes.USAGE_MEDIA)
     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
@@ -269,6 +277,21 @@ class AzamAdhanPlaybackService : Service() {
     fun stop(context: Context) {
       instance?.stopPlayback()
       if (instance == null) context.stopService(Intent(context, AzamAdhanPlaybackService::class.java))
+    }
+
+    fun pausePreview(context: Context) {
+      instance?.pausePreviewPlayback()
+    }
+
+    fun resumePreview(context: Context) {
+      instance?.resumePreviewPlayback()
+    }
+
+    fun previewStatus(context: Context): Map<String, Boolean> {
+      val service = instance
+      val active = service?.previewing == true
+      val playing = active && runCatching { service?.mediaPlayer?.isPlaying == true }.getOrDefault(false)
+      return mapOf("active" to active, "playing" to playing, "paused" to (active && !playing))
     }
   }
 }

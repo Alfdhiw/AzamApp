@@ -22,6 +22,18 @@ export type BlockerConfig = {
   completedCheckins: string[];
 };
 
+export type NativeDzikirAlarm = {
+  id: string;
+  label: string;
+  time: string;
+  repeat: 'once' | 'daily' | 'weekly';
+  date?: string | null;
+  weekdays: number[];
+  phrase: string;
+  snoozeMinutes: number;
+  audioUri?: string;
+};
+
 type NativeBlocker = {
   configure(config: BlockerConfig): Promise<void>;
   getStatus(): Promise<{ supported: boolean; enabled: boolean; serviceEnabled: boolean }>;
@@ -30,6 +42,18 @@ type NativeBlocker = {
   clearConfig(): Promise<void>;
   previewAdhan(): Promise<void>;
   stopAdhanPreview(): Promise<void>;
+  pauseAdhanPreview(): Promise<void>;
+  resumeAdhanPreview(): Promise<void>;
+  getAdhanPreviewStatus(): Promise<{ active: boolean; playing: boolean; paused: boolean }>;
+  speakDzikir(text: string): Promise<void>;
+  stopDzikir(): Promise<void>;
+  getDzikirSpeechStatus(): Promise<{ active: boolean; speaking: boolean }>;
+  getAlarmTimingStatus(): Promise<{ supported: boolean; exactGranted: boolean; usingExact: boolean }>;
+  openExactAlarmSettings(): Promise<void>;
+  configureDzikirAlarms(payload: string): Promise<void>;
+  scheduleDzikirSnooze(alarmId: string, label: string, phrase: string, audioUri: string, seconds: number): Promise<void>;
+  stopDzikirAlarm(): Promise<void>;
+  clearDzikirAlarms(): Promise<void>;
 };
 
 let cachedNative: NativeBlocker | null | undefined;
@@ -68,6 +92,64 @@ export const blocker = {
   },
   async stopAdhanPreview() {
     await nativeModule()?.stopAdhanPreview();
+  },
+  async pauseAdhanPreview() {
+    await nativeModule()?.pauseAdhanPreview();
+  },
+  async resumeAdhanPreview() {
+    await nativeModule()?.resumeAdhanPreview();
+  },
+  async getAdhanPreviewStatus() {
+    return (await nativeModule()?.getAdhanPreviewStatus()) || { active: false, playing: false, paused: false };
+  },
+  async speakDzikir(text: string) {
+    const native = nativeModule();
+    if (!native) return false;
+    await native.speakDzikir(text);
+    return true;
+  },
+  async stopDzikir() {
+    const native = nativeModule();
+    if (!native) return false;
+    await native.stopDzikir();
+    return true;
+  },
+  async getDzikirSpeechStatus() {
+    const native = nativeModule();
+    if (!native || typeof native.getDzikirSpeechStatus !== 'function') return { active: false, speaking: false };
+    return native.getDzikirSpeechStatus();
+  },
+  async getAlarmTimingStatus() {
+    const native = nativeModule();
+    if (!native || typeof native.getAlarmTimingStatus !== 'function') return { supported: false, exactGranted: false, usingExact: false };
+    return native.getAlarmTimingStatus();
+  },
+  async openExactAlarmSettings() {
+    await nativeModule()?.openExactAlarmSettings();
+  },
+  async configureDzikirAlarms(alarms: NativeDzikirAlarm[], proExpiresAt: number | null = null) {
+    const native = nativeModule();
+    if (!native || typeof native.configureDzikirAlarms !== 'function') return false;
+    await native.configureDzikirAlarms(JSON.stringify({ enabled: alarms.length > 0, proExpiresAt: proExpiresAt || 0, alarms }));
+    return true;
+  },
+  async scheduleDzikirSnooze(alarmId: string, label: string, phrase: string, audioUri: string, seconds: number) {
+    const native = nativeModule();
+    if (!native || typeof native.scheduleDzikirSnooze !== 'function') return false;
+    await native.scheduleDzikirSnooze(alarmId, label, phrase, audioUri || '', seconds);
+    return true;
+  },
+  async stopDzikirAlarm() {
+    const native = nativeModule();
+    if (!native || typeof native.stopDzikirAlarm !== 'function') return false;
+    await native.stopDzikirAlarm();
+    return true;
+  },
+  async clearDzikirAlarms() {
+    const native = nativeModule();
+    if (!native || typeof native.clearDzikirAlarms !== 'function') return false;
+    await native.clearDzikirAlarms();
+    return true;
   },
 };
 

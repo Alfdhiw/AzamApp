@@ -27,12 +27,14 @@ export function HoldButton({
   testID = 'demo-hold-button',
   duration = 3000,
   hint,
+  holdingHint,
 }: {
   done: () => void;
   label?: string;
   testID?: string;
   duration?: number;
   hint?: string;
+  holdingHint?: string;
 }) {
   const s = useStyles(); const { colors } = useTheme(); const [holding, setHolding] = useState(false); const [progressPct, setProgressPct] = useState(0);
   useEffect(() => {
@@ -47,7 +49,9 @@ export function HoldButton({
     .onFinalize(() => { setHolding(false); setProgressPct(0); }), [done, duration]);
   const secondsLeft = Math.max(1, Math.ceil((duration - progressPct * duration) / 1000));
   const buttonLabel = holding ? `Tahan ${secondsLeft} detik... Tetap khusyuk` : label;
-  const buttonHint = holding ? 'Memvalidasi kehadiran dan kesadaran salat...' : (hint || `Tekan dan tahan ${Math.ceil(duration / 1000)} detik untuk memvalidasi salat`);
+  const buttonHint = holding
+    ? (holdingHint || 'Memvalidasi kehadiran dan kesadaran salat...')
+    : (hint || `Tekan dan tahan ${Math.ceil(duration / 1000)} detik untuk memvalidasi salat`);
   return <GestureDetector gesture={gesture}><View style={s.holdGroup}>
     <Animated.View testID={testID} accessible accessibilityLabel={`Tahan selama ${Math.ceil(duration / 1000)} detik untuk konfirmasi`} accessibilityRole="button" style={s.holdButton}>
       <LinearGradient colors={[colors.brandTertiary, colors.brandDeep]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={s.holdBg} />

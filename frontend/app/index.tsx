@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Platform, View } from 'react-native';
+import { BackHandler, Platform, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -35,8 +35,17 @@ const TABS: { key: ScreenName; label: 'tab.home' | 'tab.qibla' | 'tab.focus' | '
   { key: 'progress', label: 'tab.progress', icon: 'flame-outline', selected: 'flame' },
 ];
 export default function Index() {
-  const { user, loading, settings, screen, go, modal, setModal, introDone, showIntro } = useApp(); const { colors, scheme } = useTheme(); const s = useStyles(); const { t } = useI18n();
+  const { user, loading, settings, screen, go, goBack, routeStack, modal, setModal, introDone, showIntro } = useApp(); const { colors, scheme } = useTheme(); const s = useStyles(); const { t } = useI18n();
   const pendingBlocker = useRef<any>(null);
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (modal) { setModal(null); return true; }
+      if (routeStack.length) { goBack(); return true; }
+      return false;
+    });
+    return () => subscription.remove();
+  }, [goBack, modal, routeStack.length, setModal]);
   useEffect(() => {
     if (Platform.OS === 'web') return;
     const openBlocker = (url?: string) => {

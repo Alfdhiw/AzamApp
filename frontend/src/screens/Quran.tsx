@@ -182,7 +182,7 @@ function ReaderContent({ data }: { data: any }) {
 export function Reader() {
   const { surah, user, readerVerse } = useApp(); const { lang } = useI18n(); const tx = { ...quranExtras(lang), ...screenText(lang).quran } as any;
   const query = useQuery({ queryKey: ['surah', surah, readerVerse], queryFn: async () => { const cached = user ? await getDownloadedSurah(user.user_id, surah) : null; return cached || (await api(`/quran/${surah}`)).data; }, staleTime: 3600000 });
-  return <Page title={query.data?.namaLatin || tx.readerTitle} back="quran" subtitle={query.data ? tx.readerSubtitle : tx.offlineUnavailable} scroll={false}>{query.isLoading || query.error ? <Status loading={query.isLoading} error={query.error} retry={query.refetch} /> : <ReaderContent key={`${surah}:${readerVerse || ''}`} data={query.data} />}</Page>;
+  return <Page title={query.data?.namaLatin || tx.readerTitle} subtitle={query.data ? tx.readerSubtitle : tx.offlineUnavailable} scroll={false}>{query.isLoading || query.error ? <Status loading={query.isLoading} error={query.error} retry={query.refetch} /> : <ReaderContent key={`${surah}:${readerVerse || ''}`} data={query.data} />}</Page>;
 }
 
 const useStyles = makeStyles(c => ({

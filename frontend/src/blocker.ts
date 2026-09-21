@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
-import { blocker, isNativeBlockerModuleAvailable, type BlockerConfig, type BlockerScheduleEntry } from '../modules/azam-blocker/src';
+import { blocker, isNativeBlockerModuleAvailable, type BlockerConfig, type BlockerScheduleEntry, type NativeDzikirAlarm } from '../modules/azam-blocker/src';
 
 export const BLOCKED_PACKAGE_MAP: Record<string, string[]> = {
   Instagram: ['com.instagram.android'],
@@ -117,6 +117,32 @@ export async function configureNativeBlocker(settings: any, schedule: BlockerSch
     completedCheckins,
   };
   await blocker.configure(config);
+}
+
+export async function configureNativeDzikirAlarms(alarms: NativeDzikirAlarm[], proExpiresAt: number | null = null) {
+  if (!isNativeBlockerModuleAvailable()) return false;
+  return blocker.configureDzikirAlarms(alarms, proExpiresAt);
+}
+
+export async function scheduleNativeDzikirSnooze(alarmId: string, label: string, phrase: string, audioUri: string, seconds: number) {
+  if (!isNativeBlockerModuleAvailable()) return false;
+  return blocker.scheduleDzikirSnooze(alarmId, label, phrase, audioUri, seconds);
+}
+
+export async function stopNativeDzikirAlarm() {
+  if (!isNativeBlockerModuleAvailable()) return false;
+  return blocker.stopDzikirAlarm();
+}
+
+export async function getNativeAlarmTimingStatus() {
+  if (!isNativeBlockerModuleAvailable()) return { supported: false, exactGranted: false, usingExact: false };
+  return blocker.getAlarmTimingStatus();
+}
+
+export async function openNativeExactAlarmSettings() {
+  if (!isNativeBlockerModuleAvailable()) return false;
+  await blocker.openExactAlarmSettings();
+  return true;
 }
 
 export { blocker, isNativeBlockerModuleAvailable };

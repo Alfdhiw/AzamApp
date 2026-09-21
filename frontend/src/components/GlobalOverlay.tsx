@@ -20,6 +20,27 @@ import { isNativeWidgetAvailable } from '@/src/widgets/widgetData';
 
 const STRINGS_ID_MODAL: Record<string, true> = { location: true, notifications: true, 'alarm-form': true, success: true, 'share-verse': true, 'share-progress': true, 'share-badge': true, day: true, ambient: true, adhan: true, 'add-app': true, 'blocker-permission': true, 'widget-preview': true, 'rakaat-preview': true, logout: true, language: true, profile: true };
 
+function AlarmDeleteConfirm() {
+  const { modal, removeAlarm, setModal, notify } = useApp();
+  const [busy, setBusy] = useState(false);
+  const s = useStyles();
+  const { colors } = useTheme();
+  const cancel = () => setModal(modal?.returnToForm ? { type: 'alarm-form', alarm: modal.alarm, title: 'Edit alarm' } : null);
+  const confirm = async () => {
+    if (!modal?.alarm?.id || busy) return;
+    setBusy(true);
+    try { await removeAlarm(modal.alarm.id); setModal(null); notify('Alarm dihapus.'); }
+    catch (error: any) { notify(error?.message || 'Alarm belum dapat dihapus.'); setBusy(false); }
+  };
+  return <View style={s.body} testID="alarm-delete-confirmation">
+    <View style={s.verseIcon}><Icon name="trash-outline" size={35} color={colors.error} /></View>
+    <T size={16} weight="700">Hapus alarm ini?</T>
+    <T muted size={13}>Alarm tidak akan berbunyi lagi pada jadwal berikutnya.</T>
+    <Button testID="alarm-delete-confirm-button" title="Hapus alarm" icon="trash-outline" variant="danger" loading={busy} onPress={() => void confirm()} />
+    <Button testID="alarm-delete-cancel-button" title="Batal" variant="secondary" disabled={busy} onPress={cancel} />
+  </View>;
+}
+
 function LanguageSheet() {
   const { settings, updateSettings, setModal } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { t } = useI18n();
   const current = settings?.language || 'id';
@@ -88,7 +109,7 @@ export function GlobalOverlay() {
           {modal.type === 'location' && <LocationSheet />}{modal.type === 'notifications' && <NotificationSheet />}{modal.type === 'alarm-form' && <AlarmFormSheet />}{modal.type === 'ambient' && <AmbientCard />}{modal.type === 'adhan' && <AdhanSheet />}{modal.type === 'add-app' && <AddAppSheet />}{modal.type === 'blocker-permission' && <BlockerPermissionSheet />}
           {['success', 'share-verse', 'share-progress', 'share-badge'].includes(modal.type) && <ShareComposer />}{modal.type === 'day' && <DaySheet />}{modal.type === 'widget-preview' && <WidgetPreview />}{modal.type === 'rakaat-preview' && <RakaatPreview />}
           {modal.type === 'language' && <LanguageSheet />}{modal.type === 'profile' && <ProfileSheet />}
-          {modal.type === 'link-google' && <LinkGoogleSheet />}
+          {modal.type === 'link-google' && <LinkGoogleSheet />}{modal.type === 'confirm-alarm-delete' && <AlarmDeleteConfirm />}
           {modal.type === 'info' && <View style={s.body}><View style={s.verseIcon}><Icon name="information-circle-outline" size={35} color={colors.brandTertiary} /></View><T muted size={15}>{modal.message}</T>{modal.action && <Button testID="info-action-button" title={modal.actionTitle} icon="open-outline" variant="secondary" onPress={() => { setModal(null); modal.action(); }} />}<Button testID="info-dismiss-button" title={t('common.ok')} onPress={() => setModal(null)} /></View>}
           {modal.type === 'logout' && <View style={s.body}><T muted>Catatan tamu tidak dapat dipulihkan setelah keluar. Jika menggunakan Google, Anda dapat masuk kembali ke akun yang sama.</T><Button testID="logout-confirm-button" title="Ya, keluar" variant="danger" onPress={logout} /><Button testID="logout-cancel-button" title="Tetap di sini" variant="secondary" onPress={() => setModal(null)} /></View>}
         </ScrollView>

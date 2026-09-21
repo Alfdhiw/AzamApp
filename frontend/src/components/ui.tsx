@@ -5,7 +5,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { fontFor, makeStyles, useTheme } from '@/src/theme';
-import { useApp } from '@/src/AppContext';
+import { MAIN_SCREENS, useApp } from '@/src/AppContext';
 import { useI18n } from '@/src/i18n';
 import { IMG } from '@/src/assets';
 
@@ -66,11 +66,12 @@ export function Logo({ size = 40, wordmark, light, color }: { size?: number; wor
   </View>;
 }
 export function Page({ children, title, subtitle, back, right, scroll = true, testID }: any) {
-  const s = useStyles(); const { go } = useApp();
+  const s = useStyles(); const { go, goBack, screen } = useApp();
+  const showBack = !!back || !MAIN_SCREENS.includes(screen);
   return <Bg><View style={s.header}>
-    {back && <Tap testID="header-back-button" onPress={() => go(back)} style={s.iconButton}><Icon name="arrow-back" /></Tap>}
+    {showBack && <Tap testID="header-back-button" onPress={() => back ? go(back) : goBack()} style={s.iconButton}><Icon name="arrow-back" /></Tap>}
     <View style={s.headerText}><T size={22} weight="800" testID="screen-title">{title}</T>{subtitle && <T muted size={12}>{subtitle}</T>}</View>{right}
-    {!back && <Tap testID="header-settings-button" onPress={() => go('settings')} style={s.iconButton} accessibilityLabel="Pengaturan"><Icon name="settings-outline" size={20} /></Tap>}
+    {!showBack && <Tap testID="header-settings-button" onPress={() => go('settings')} style={s.iconButton} accessibilityLabel="Pengaturan"><Icon name="settings-outline" size={20} /></Tap>}
   </View>{scroll ? <ScrollView testID={testID} showsVerticalScrollIndicator={false} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
     <Animated.View entering={FadeInDown.duration(300)} style={s.body}>{children}</Animated.View>
   </ScrollView> : <View style={{ flex: 1 }}>{children}</View>}</Bg>;

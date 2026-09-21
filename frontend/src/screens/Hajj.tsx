@@ -64,7 +64,7 @@ export function Hajj() {
   };
   const reset = async () => { if (await updateSettings({ hajj_done: [] })) { setPhaseKey('persiapan'); setOpen('p1'); notify(tx.progressReset); } };
   const nextPhase = nextStep ? HAJJ_PHASES.find(p => p.steps.includes(nextStep)) : undefined;
-  return <Page title={tx.title} back="pro" subtitle={tx.subtitle}>
+  return <Page title={tx.title} subtitle={tx.subtitle}>
     <ImageBackground source={IMG.hajj} style={s.hero} imageStyle={{ borderRadius: 28 }}><LinearGradient colors={[colors.transparent, colors.heroShade]} style={s.shade} />
       <View style={{ padding: 18, gap: 8 }}><Badge text={tx.guideBadge} gold icon="footsteps-outline" light />
         <T size={22} weight="800" color={colors.heroInk}>{nextStep ? stepTx(nextStep).title : tx.allDone}</T>

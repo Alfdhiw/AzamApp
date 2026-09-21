@@ -17,7 +17,7 @@ const CHECK_LABEL: Record<string, { mark: string; done: string }> = {
 };
 
 export function SunnahScreen() {
-  const { settings, updateSettings, prayers, notify, go, lastTab, user, day, syncOffline } = useApp();
+  const { settings, updateSettings, prayers, notify, go, user, day, syncOffline } = useApp();
   const { t, lang } = useI18n(); const s = useStyles(); const { colors } = useTheme();
   const [open, setOpen] = useState<SunnahKey | null>('tahajud');
   const queryClient = useQueryClient();
@@ -47,7 +47,7 @@ export function SunnahScreen() {
     const next = enabled.includes(key) ? enabled.filter(k => k !== key) : [...enabled, key];
     if (await updateSettings({ sunnah_reminders: next })) notify(t(next.includes(key) ? 'sunnah.on' : 'sunnah.off', { name: t(`sunnah.${key}`) }));
   };
-  return <Page title={t('sunnah.title')} subtitle={t('sunnah.subtitle')} back={lastTab} testID="sunnah-screen">
+  return <Page title={t('sunnah.title')} subtitle={t('sunnah.subtitle')} testID="sunnah-screen">
     {!pro && <Card style={s.proCard} testID="sunnah-pro-gate">
       <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}><IconBox name="sparkles" bg={colors.goldSoft} color={colors.goldText} /><T size={13} style={{ flex: 1 }}>{t('sunnah.proNote')}</T></View>
       <Button title={t('sunnah.enablePro')} testID="sunnah-enable-pro-button" icon="sparkles" size="sm" onPress={() => go('pro')} />

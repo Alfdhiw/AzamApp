@@ -10,7 +10,7 @@ export default {
   ...app.expo,
   name: 'Azam – App Blocker',
   scheme: 'azam',
-  plugins: [...app.expo.plugins.map(plugin => plugin === 'expo-audio' ? ['expo-audio', { microphonePermission: false, recordAudioAndroid: false }] : plugin),
+  plugins: [...app.expo.plugins.map(plugin => plugin === 'expo-audio' ? ['expo-audio', { microphonePermission: 'Izinkan Azam merekam suara dzikir custom.', recordAudioAndroid: true }] : plugin),
     './modules/azam-blocker/app.plugin.js',
     ...nativeFirebasePlugins, ...nativeGoogleSignInPlugin, 'expo-sharing',
     ['expo-sensors', { motionPermission: 'Azam menggunakan sensor gerak perangkat untuk mengarahkan kompas Kiblat.' }],
@@ -20,8 +20,8 @@ export default {
       { name: 'AzamAyat', label: 'Azam · Seayat hari ini', description: 'Ayat harian dengan terjemahan Indonesia.', minWidth: '250dp', minHeight: '140dp', targetCellWidth: 4, targetCellHeight: 2, resizeMode: 'horizontal|vertical', updatePeriodMillis: 3600000 },
     ] }],
     ['expo-image-picker', { photosPermission: 'Pilih foto untuk kartu story salatmu', cameraPermission: 'Ambil selfie untuk kartu story salatmu' }],
-    // Alarm & prayer reminders: exact, sound + vibration, default channel for scheduled alarms.
-    ['expo-notifications', { color: '#0B7FC4', defaultChannel: 'alarms', enableBackgroundRemoteNotifications: false }],
+    // Alarm & prayer reminders: exact, custom dhikr sound + vibration.
+    ['expo-notifications', { color: '#0B7FC4', defaultChannel: 'alarms-dhikr-v2', sounds: ['./assets/audio/dzikir_alarm.mp3'], enableBackgroundRemoteNotifications: false }],
     '@bacons/apple-targets'],
   extra: {
     backendUrl: process.env.EXPO_PUBLIC_BACKEND_URL,

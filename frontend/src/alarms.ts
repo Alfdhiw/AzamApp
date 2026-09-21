@@ -4,11 +4,22 @@ import { storage } from './utils/storage';
 export type AlarmRepeat = 'once' | 'daily' | 'weekly';
 export type Alarm = {
   id: string; label: string; time: string; repeat: AlarmRepeat; date: string | null; weekdays: number[];
-  enabled: boolean; phrase: string; snooze_minutes: number; created_at?: string; updated_at?: string;
+  enabled: boolean; phrase: string; snooze_minutes: number; timezone?: string; custom_audio_uri?: string | null; server_synced?: boolean; created_at?: string; updated_at?: string;
 };
 export const DAY_SHORT = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
-export const CHANNEL = 'alarms';
-const MAP_KEY = 'alarm-notification-map';
+export const CHANNEL = 'alarms-dhikr-v2';
+export const SILENT_CHANNEL = 'alarms-dhikr-tts-v1';
+const SOUND = 'dzikir_alarm.mp3';
+const LEGACY_CHANNEL = 'alarms';
+const LEGACY_MAP_KEY = 'alarm-notification-map';
+const mapKey = (userId: string) => `alarm-notification-map:${userId}`;
+const snoozeKey = (userId: string) => `alarm-snooze-notification-map:${userId}`;
+
+/** IANA timezone used by the device scheduler and sent with alarm mutations. */
+export function deviceTimezone() {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Jakarta'; }
+  catch { return 'Asia/Jakarta'; }
+}
 
 export const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const showTime = (time: string) => time.replace(':', '.');
@@ -56,54 +67,88 @@ export function soonest(alarms: Alarm[] | undefined, now = new Date()) {
   return best;
 }
 
-const content = (n: any, a: Alarm, snoozed = false) => ({
+const content = (n: any, a: Alarm, snoozed = false, silent = false) => ({
   title: snoozed ? `${a.label} · ditunda` : a.label,
   body: `${showTime(a.time)} · Ucapkan “${a.phrase}”, lalu buka Azam untuk mematikan.`,
-  sound: 'default', data: { type: 'alarm', alarmId: a.id, snoozed }, categoryIdentifier: 'alarm',
+  sound: silent ? undefined : SOUND, data: { type: 'alarm', alarmId: a.id, snoozed }, categoryIdentifier: 'alarm',
   priority: n.AndroidNotificationPriority.MAX, interruptionLevel: 'timeSensitive' as const, sticky: true, autoDismiss: false, vibrate: [0, 500, 500, 500],
 });
-async function prepare(n: any) {
-  if (Platform.OS === 'android') await n.setNotificationChannelAsync(CHANNEL, { name: 'Alarm dzikir', importance: n.AndroidImportance.MAX, sound: 'default', vibrationPattern: [0, 500, 500, 500], bypassDnd: true, lockscreenVisibility: n.AndroidNotificationVisibility.PUBLIC, enableVibrate: true });
+async function prepare(n: any, silent = false) {
+  if (Platform.OS === 'android') {
+    const channel = silent ? SILENT_CHANNEL : CHANNEL;
+    await n.setNotificationChannelAsync(channel, { name: silent ? 'Alarm dzikir · TTS' : 'Alarm dzikir', importance: n.AndroidImportance.MAX, sound: silent ? null : SOUND, vibrationPattern: [0, 500, 500, 500], bypassDnd: !silent, lockscreenVisibility: n.AndroidNotificationVisibility.PUBLIC, enableVibrate: !silent });
+    // Android does not allow changing an existing channel's sound.
+    await n.deleteNotificationChannelAsync(LEGACY_CHANNEL).catch(() => {});
+  }
   await n.setNotificationCategoryAsync('alarm', [
     { identifier: 'snooze', buttonTitle: 'Tunda', options: { opensAppToForeground: false } },
     { identifier: 'dismiss', buttonTitle: 'Matikan', options: { opensAppToForeground: false } },
   ]);
 }
-async function scheduleOne(n: any, a: Alarm): Promise<string[]> {
+async function scheduleOne(n: any, a: Alarm, silent = false): Promise<string[]> {
   const [hour, minute] = a.time.split(':').map(Number); const T = n.SchedulableTriggerInputTypes;
-  if (a.repeat === 'once') { const date = nextFire(a); return date ? [await n.scheduleNotificationAsync({ content: content(n, a), trigger: { type: T.DATE, date, channelId: CHANNEL } })] : []; }
-  if (a.repeat === 'daily') return [await n.scheduleNotificationAsync({ content: content(n, a), trigger: { type: T.DAILY, hour, minute, channelId: CHANNEL } })];
+  const channelId = silent ? SILENT_CHANNEL : CHANNEL;
+  if (a.repeat === 'once') { const date = nextFire(a); return date ? [await n.scheduleNotificationAsync({ content: content(n, a, false, silent), trigger: { type: T.DATE, date, channelId } })] : []; }
+  if (a.repeat === 'daily') return [await n.scheduleNotificationAsync({ content: content(n, a, false, silent), trigger: { type: T.DAILY, hour, minute, channelId } })];
   const ids: string[] = [];
-  for (const d of a.weekdays) ids.push(await n.scheduleNotificationAsync({ content: content(n, a), trigger: { type: T.WEEKLY, weekday: d + 1, hour, minute, channelId: CHANNEL } }));
+  for (const d of a.weekdays) ids.push(await n.scheduleNotificationAsync({ content: content(n, a, false, silent), trigger: { type: T.WEEKLY, weekday: d + 1, hour, minute, channelId } }));
   return ids;
 }
 /** Re-registers every enabled alarm with the OS so they ring (sound + vibration) even when Azam is closed. */
-export async function syncAlarmNotifications(alarms: Alarm[]): Promise<'web' | 'no-permission' | 'ok'> {
+export async function syncAlarmNotifications(userId: string, alarms: Alarm[], options: { silent?: boolean } = {}): Promise<'web' | 'no-permission' | 'ok'> {
   if (Platform.OS === 'web') return 'web';
   const n = await import('expo-notifications');
+  const silent = options.silent === true;
+  const key = mapKey(userId);
   const permission = await n.getPermissionsAsync();
-  if (!permission.granted) return 'no-permission';
-  await prepare(n);
-  const previous = ((await storage.getItem<any>(MAP_KEY, null)) as Record<string, string[]> | null) || {};
-  for (const ids of Object.values(previous)) for (const id of ids) await n.cancelScheduledNotificationAsync(id).catch(() => {});
+  const previous = ((await storage.getItem<any>(key, null)) as Record<string, string[]> | null) || {};
+  const legacy = ((await storage.getItem<any>(LEGACY_MAP_KEY, null)) as Record<string, string[]> | null) || {};
+  for (const ids of [...Object.values(previous), ...Object.values(legacy)]) for (const id of ids) await n.cancelScheduledNotificationAsync(id).catch(() => {});
+  await storage.removeItem(LEGACY_MAP_KEY).catch(() => {});
+  if (!permission.granted) {
+    await storage.setItem(key, {} as any);
+    return 'no-permission';
+  }
+  await prepare(n, silent);
   const next: Record<string, string[]> = {};
-  for (const alarm of alarms.filter(a => a.enabled)) { const ids = await scheduleOne(n, alarm); if (ids.length) next[alarm.id] = ids; }
-  await storage.setItem(MAP_KEY, next as any);
+  for (const alarm of alarms.filter(a => a.enabled)) { const ids = await scheduleOne(n, alarm, silent); if (ids.length) next[alarm.id] = ids; }
+  await storage.setItem(key, next as any);
   return 'ok';
 }
-export async function scheduleSnooze(a: Alarm) {
+export async function scheduleSnooze(userId: string, a: Alarm) {
   if (Platform.OS === 'web') return false;
+  const { isNativeBlockerModuleAvailable, scheduleNativeDzikirSnooze } = await import('./blocker');
+  if (isNativeBlockerModuleAvailable()) {
+    await scheduleNativeDzikirSnooze(a.id, a.label, a.phrase, a.custom_audio_uri || '', a.snooze_minutes * 60);
+    return true;
+  }
   const n = await import('expo-notifications');
   if (!(await n.getPermissionsAsync()).granted) return false;
   await prepare(n);
-  await n.scheduleNotificationAsync({ content: content(n, a, true), trigger: { type: n.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: a.snooze_minutes * 60, repeats: false, channelId: CHANNEL } });
+  const id = await n.scheduleNotificationAsync({ content: content(n, a, true), trigger: { type: n.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: a.snooze_minutes * 60, repeats: false, channelId: CHANNEL } });
+  const key = snoozeKey(userId); const current = ((await storage.getItem<any>(key, null)) as string[] | null) || [];
+  await storage.setItem(key, [...current, id] as any);
   return true;
 }
-export async function dismissAlarmNotifications() {
+export async function dismissPresentedAlarm(notificationId?: string) {
   if (Platform.OS === 'web') return;
   const n = await import('expo-notifications');
+  if (notificationId) { await n.dismissNotificationAsync(notificationId).catch(() => {}); return; }
   const shown = await n.getPresentedNotificationsAsync();
   for (const item of shown) if (item.request.content.data?.type === 'alarm') await n.dismissNotificationAsync(item.request.identifier).catch(() => {});
+}
+export const dismissAlarmNotifications = dismissPresentedAlarm;
+export async function cancelAlarmNotifications(userId: string) {
+  if (Platform.OS === 'web') return;
+  const n = await import('expo-notifications');
+  const keys = [mapKey(userId), snoozeKey(userId), LEGACY_MAP_KEY];
+  for (const key of keys) {
+    const value = await storage.getItem<any>(key, null);
+    const ids = Array.isArray(value) ? value : Object.values((value || {}) as Record<string, string[]>).flat();
+    for (const id of ids) await n.cancelScheduledNotificationAsync(id).catch(() => {});
+    await storage.removeItem(key).catch(() => {});
+  }
+  await dismissPresentedAlarm();
 }
 /** Android only: hands the alarm to the phone's Clock app so it also rings through the system alarm. */
 export async function openSystemAlarm(a: Pick<Alarm, 'time' | 'label'>) {

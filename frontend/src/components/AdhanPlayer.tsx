@@ -9,24 +9,38 @@ import { blocker, isNativeBlocker } from '@/src/blocker';
 import { Badge, Button, Card, Icon, T } from './ui';
 import { PRAYER_ICONS } from './SocialDemo';
 
-const control: { stop: () => void; play: () => void; playing: boolean; listeners: Set<(p: boolean) => void> } = { stop: () => {}, play: () => {}, playing: false, listeners: new Set() };
+export type AdhanPreviewState = 'idle' | 'playing' | 'paused';
+const control: { stop: () => void; play: () => void; pause: () => void; resume: () => void; state: AdhanPreviewState; listeners: Set<(state: AdhanPreviewState) => void> } = { stop: () => {}, play: () => {}, pause: () => {}, resume: () => {}, state: 'idle', listeners: new Set() };
+const setControlState = (state: AdhanPreviewState) => { control.state = state; control.listeners.forEach(fn => fn(state)); };
 export const stopAdhan = () => control.stop();
 export const playAdhanPreview = () => control.play();
-function useAdhanPlaying() { const [p, setP] = useState(control.playing); useEffect(() => { control.listeners.add(setP); return () => { control.listeners.delete(setP); }; }, []); return p; }
+export const pauseAdhanPreview = () => control.pause();
+export const resumeAdhanPreview = () => control.resume();
+export function useAdhanPreviewState() { const [state, setState] = useState<AdhanPreviewState>(control.state); useEffect(() => { control.listeners.add(setState); return () => { control.listeners.delete(setState); }; }, []); return state; }
+function useAdhanPlaying() { return useAdhanPreviewState() === 'playing'; }
 
 /** Mounted once: plays the adhan (CC BY-SA, Wikimedia Commons) the minute a prayer time arrives while Azam is open. */
 export function AdhanPlayer() {
   const { user, settings, prayers, day, localMinute, modal, setModal, notify } = useApp();
   const player = useAudioPlayer(require('../../assets/audio/adhan.mp3'));
   const status = useAudioPlayerStatus(player);
+  const playing = status.playing;
+  const didJustFinish = status.didJustFinish;
   const fired = useRef('');
   useEffect(() => { if (Platform.OS !== 'web') setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: false }).catch(() => {}); }, []);
-  useEffect(() => { control.playing = status.playing; control.listeners.forEach(fn => fn(status.playing)); }, [status.playing]);
+  useEffect(() => {
+    if (playing) setControlState('playing');
+    else if (didJustFinish) setControlState('idle');
+  }, [playing, didJustFinish]);
   // The imperative controls are intentionally shared with the adhan sheet.
   // eslint-disable-next-line react-hooks/immutability
-  control.stop = () => { try { player.pause(); player.seekTo(0); } catch { /* disposed */ } };
+  control.stop = () => { try { player.pause(); player.seekTo(0); } catch { /* disposed */ } setControlState('idle'); };
   // eslint-disable-next-line react-hooks/immutability
-  control.play = () => { try { player.seekTo(0); player.volume = 0.9; player.play(); } catch { /* disposed */ } };
+  control.play = () => { try { player.seekTo(0); player.volume = 0.9; player.play(); setControlState('playing'); } catch { /* disposed */ } };
+  // eslint-disable-next-line react-hooks/immutability
+  control.pause = () => { try { player.pause(); setControlState('paused'); } catch { /* disposed */ } };
+  // eslint-disable-next-line react-hooks/immutability
+  control.resume = () => { try { player.play(); setControlState('playing'); } catch { /* disposed */ } };
   useEffect(() => {
     if (!isNativeBlocker) return;
     let active = true;

@@ -22,7 +22,7 @@ type QiblaTx = {
 type AlarmsTx = {
   title: string; subtitle: string; addLabel: string; nextBadge: string; noneBadge: string;
   setFirst: string; setFirstDesc: string; permissionBanner: string;
-  emptyTitle: string; emptyDesc: string; add: string; tryTone: string; phoneClock: string; delete: string;
+  emptyTitle: string; emptyDesc: string; add: string; phoneClock: string; delete: string;
   editTitle: string; passedPickNew: string; on: (t: string) => string; off: (t: string) => string; removed: string;
   info: { web: string; android: string; ios: string };
 };
@@ -56,11 +56,11 @@ const id: ScreenText = {
   alarms: {
     title: 'Alarm dzikir', subtitle: 'Bangun dan berhenti sejenak dengan kalimat baik.', addLabel: 'Tambah alarm', nextBadge: 'ALARM BERIKUTNYA', noneBadge: 'BELUM ADA ALARM AKTIF',
     setFirst: 'Atur alarm pertamamu', setFirstDesc: 'Tentukan tanggal, jam, dan dzikir yang ingin kamu ucapkan saat bangun.', permissionBanner: 'Izin notifikasi belum aktif, jadi alarm belum bisa berbunyi di HP ini. Ketuk untuk mengizinkan.',
-    emptyTitle: 'Belum ada alarm', emptyDesc: 'Tambahkan alarm untuk bangun subuh, tahajud, atau pengingat dzikir kapan pun.', add: 'Tambah alarm', tryTone: 'Coba bunyi', phoneClock: 'Jam HP', delete: 'Hapus',
+    emptyTitle: 'Belum ada alarm', emptyDesc: 'Tambahkan alarm untuk bangun subuh, tahajud, atau pengingat dzikir kapan pun.', add: 'Tambah alarm', phoneClock: 'Jam HP', delete: 'Hapus',
     editTitle: 'Ubah alarm', passedPickNew: 'Waktu alarm ini sudah lewat. Pilih tanggal baru.', on: t => `Alarm ${t} aktif.`, off: t => `Alarm ${t} dimatikan.`, removed: 'Alarm dihapus.',
     info: {
-      web: 'Di pratinjau web, alarm hanya tersimpan. Buka Azam lewat Expo Go atau build HP agar alarm benar-benar berbunyi dengan suara dan getar.',
-      android: 'Alarm berbunyi sebagai notifikasi bersuara dan bergetar walau Azam ditutup. “Jam HP” juga menyetelnya di aplikasi Jam bawaan agar berbunyi maksimal.',
+      web: 'Di web, alarm hanya tersimpan. Browser tidak menjamin alarm ketika halaman atau browser ditutup.',
+      android: 'APK Android mengucapkan dzikir pilihan melalui TTS native walau Azam ditutup. Notifikasi pendamping tetap muncul. Jam HP juga dapat menyetel alarm di aplikasi Jam bawaan.',
       ios: 'Alarm berbunyi sebagai notifikasi bersuara dan bergetar walau Azam ditutup. Pastikan mode Fokus/Senyap mengizinkan notifikasi Azam.',
     },
   },
@@ -92,11 +92,11 @@ const en: ScreenText = {
   alarms: {
     title: 'Dhikr alarm', subtitle: 'Wake and pause a moment with good words.', addLabel: 'Add alarm', nextBadge: 'NEXT ALARM', noneBadge: 'NO ACTIVE ALARM YET',
     setFirst: 'Set your first alarm', setFirstDesc: 'Choose the date, time, and the dhikr you want to say on waking.', permissionBanner: 'Notification permission is off, so alarms can’t ring on this phone. Tap to allow.',
-    emptyTitle: 'No alarms yet', emptyDesc: 'Add an alarm for Fajr, Tahajjud, or a dhikr reminder any time.', add: 'Add alarm', tryTone: 'Try tone', phoneClock: 'Phone clock', delete: 'Delete',
+    emptyTitle: 'No alarms yet', emptyDesc: 'Add an alarm for Fajr, Tahajjud, or a dhikr reminder any time.', add: 'Add alarm', phoneClock: 'Phone clock', delete: 'Delete',
     editTitle: 'Edit alarm', passedPickNew: 'This alarm time has passed. Pick a new date.', on: t => `Alarm ${t} on.`, off: t => `Alarm ${t} off.`, removed: 'Alarm deleted.',
     info: {
-      web: 'In the web preview, alarms are only saved. Open Azam via Expo Go or a phone build so alarms truly ring with sound and vibration.',
-      android: 'Alarms ring as a sound-and-vibrate notification even when Azam is closed. “Phone clock” also sets it in the built-in Clock app for maximum reliability.',
+      web: 'On the web, alarms are only saved. The browser does not guarantee alarms after the page or browser is closed.',
+      android: 'The Android APK speaks the selected dhikr with native TTS even when Azam is closed. A companion notification remains visible. “Phone clock” also sets it in the built-in Clock app.',
       ios: 'Alarms ring as a sound-and-vibrate notification even when Azam is closed. Make sure Focus/Silent mode allows Azam notifications.',
     },
   },
@@ -155,7 +155,7 @@ const ms: ScreenText = {
   alarms: {
     title: 'Penggera zikir', subtitle: 'Bangun dan berhenti sejenak dengan kalimah baik.', addLabel: 'Tambah penggera', nextBadge: 'PENGGERA SETERUSNYA', noneBadge: 'TIADA PENGGERA AKTIF',
     setFirst: 'Tetapkan penggera pertama', setFirstDesc: 'Pilih tarikh, masa, dan zikir yang ingin diucapkan ketika bangun.', permissionBanner: 'Kebenaran notifikasi tidak aktif, jadi penggera belum boleh berbunyi di telefon ini. Ketik untuk membenarkan.',
-    emptyTitle: 'Tiada penggera lagi', emptyDesc: 'Tambah penggera untuk Subuh, Tahajud, atau peringatan zikir bila-bila masa.', add: 'Tambah penggera', tryTone: 'Cuba bunyi', phoneClock: 'Jam telefon', delete: 'Padam',
+    emptyTitle: 'Tiada penggera lagi', emptyDesc: 'Tambah penggera untuk Subuh, Tahajud, atau peringatan zikir bila-bila masa.', add: 'Tambah penggera', phoneClock: 'Jam telefon', delete: 'Padam',
     editTitle: 'Ubah penggera', passedPickNew: 'Waktu penggera ini sudah berlalu. Pilih tarikh baharu.', on: t => `Penggera ${t} aktif.`, off: t => `Penggera ${t} dimatikan.`, removed: 'Penggera dipadam.',
     info: {
       web: 'Dalam pratonton web, penggera hanya disimpan. Buka Azam melalui Expo Go atau binaan telefon supaya penggera benar-benar berbunyi dengan suara dan getaran.',
@@ -218,7 +218,7 @@ const ar: ScreenText = {
   alarms: {
     title: 'منبّه الذكر', subtitle: 'استيقظ وتوقّف لحظة بكلمة طيبة.', addLabel: 'إضافة منبّه', nextBadge: 'المنبّه التالي', noneBadge: 'لا يوجد منبّه مفعّل بعد',
     setFirst: 'اضبط منبّهك الأول', setFirstDesc: 'اختر التاريخ والوقت والذكر الذي تودّ قوله عند الاستيقاظ.', permissionBanner: 'إذن الإشعارات متوقف، لذا لا يمكن للمنبّه أن يرنّ على هذا الهاتف. اضغط للسماح.',
-    emptyTitle: 'لا توجد منبّهات بعد', emptyDesc: 'أضف منبّهًا للفجر أو التهجّد أو تذكير الذكر في أي وقت.', add: 'إضافة منبّه', tryTone: 'جرّب الصوت', phoneClock: 'ساعة الهاتف', delete: 'حذف',
+    emptyTitle: 'لا توجد منبّهات بعد', emptyDesc: 'أضف منبّهًا للفجر أو التهجّد أو تذكير الذكر في أي وقت.', add: 'إضافة منبّه', phoneClock: 'ساعة الهاتف', delete: 'حذف',
     editTitle: 'تعديل المنبّه', passedPickNew: 'انقضى وقت هذا المنبّه. اختر تاريخًا جديدًا.', on: t => `المنبّه ${t} مفعّل.`, off: t => `المنبّه ${t} متوقف.`, removed: 'تم حذف المنبّه.',
     info: {
       web: 'في معاينة الويب، تُحفظ المنبّهات فقط. افتح عزم عبر Expo Go أو بنسخة الهاتف كي ترنّ المنبّهات فعليًا بالصوت والاهتزاز.',

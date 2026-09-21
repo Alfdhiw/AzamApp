@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 from dotenv import load_dotenv
@@ -435,6 +436,7 @@ class AlarmInput(BaseModel):
     enabled: bool = True
     phrase: str = Field(default='Alhamdulillah', min_length=1, max_length=80)
     snooze_minutes: Literal[5, 10, 15] = 5
+    timezone: str = Field(default='Asia/Jakarta', min_length=1, max_length=64)
 
     @model_validator(mode='after')
     def check_schedule(self):
@@ -450,6 +452,22 @@ class AlarmInput(BaseModel):
             if not self.weekdays:
                 raise ValueError('Pilih minimal satu hari untuk alarm mingguan.')
         return self
+
+
+def validate_alarm_timezone_and_date(body: AlarmInput) -> None:
+    """Validate device-local scheduling inputs at the API boundary.
+
+    Existing documents are still readable through the model default. New or
+    edited active one-time alarms, however, must not be scheduled in the past
+    according to the timezone supplied by the device.
+    """
+    try:
+        zone = ZoneInfo(body.timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise HTTPException(422, 'Timezone tidak valid. Gunakan nama timezone IANA, misalnya Asia/Jakarta.')
+    if body.repeat == 'once' and body.enabled and body.date:
+        if datetime.strptime(body.date, '%Y-%m-%d').date() < datetime.now(zone).date():
+            raise HTTPException(422, 'Tanggal alarm sekali sudah lewat berdasarkan timezone perangkat.')
 
 
 class AlarmCreateInput(AlarmInput):
@@ -523,6 +541,7 @@ async def list_alarms(user=Depends(current_user)):
 
 @router.post('/alarms', response_model=Alarm)
 async def create_alarm(body: AlarmCreateInput, user=Depends(current_user)):
+    validate_alarm_timezone_and_date(body)
     alarm_id = body.client_id or f'alarm_{uuid4().hex}'
     existing = await db.alarms.find_one({'user_id': user['user_id'], 'id': alarm_id, 'deleted_at': None}, {'_id': 0})
     if existing:
@@ -537,6 +556,7 @@ async def create_alarm(body: AlarmCreateInput, user=Depends(current_user)):
 
 @router.put('/alarms/{alarm_id}', response_model=Alarm)
 async def update_alarm(alarm_id: str, body: AlarmInput, user=Depends(current_user)):
+    validate_alarm_timezone_and_date(body)
     existing = await db.alarms.find_one(alarm_query(user, alarm_id), {'_id': 0})
     if not existing:
         raise HTTPException(404, 'Alarm tidak ditemukan.')

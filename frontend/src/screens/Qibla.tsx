@@ -7,7 +7,7 @@ import { Magnetometer } from 'expo-sensors';
 import Slider from '@react-native-community/slider';
 import Svg, { Circle, G, Line, Text as SvgText } from 'react-native-svg';
 import { useQuery } from '@tanstack/react-query';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useApp } from '@/src/AppContext';
 import { api } from '@/src/api';
 import { makeStyles, useTheme } from '@/src/theme';
@@ -22,8 +22,11 @@ function unwrap(previous: number, next: number) { let delta = ((next - previous 
 function magnetometerHeading(x: number, y: number) {
   return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 }
-// Real-time follow: a very short linear tween keeps the dial glued to the sensor without visible lag.
-const FOLLOW = { duration: 60, easing: Easing.linear };
+// Keep sensor updates responsive without creating a new animation on every high-frequency event.
+const FOLLOW = { duration: 90, easing: Easing.linear };
+const SENSOR_INTERVAL_MS = 250;
+const VISUAL_UPDATE_INTERVAL_MS = 160;
+const TEXT_UPDATE_INTERVAL_MS = 240;
 
 export function Qibla() {
   const { settings, setModal } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { width } = useWindowDimensions();
@@ -49,6 +52,7 @@ export function Qibla() {
     let cancelled = false;
     let magnetometerStarted = false;
     let lastUi = 0;
+    let lastVisualUpdate = 0;
 
     const publishHeading = (raw: number, sensorAccuracy: number) => {
       if (cancelled || !Number.isFinite(raw)) return;
@@ -59,10 +63,14 @@ export function Qibla() {
       const alpha = Math.min(1, 0.35 + Math.abs(delta) / 25);
       const next = ((previous + delta * alpha) % 360 + 360) % 360;
       smoothed.current = next;
-      drive(next);
+      const visualStamp = Date.now();
+      if (visualStamp - lastVisualUpdate >= VISUAL_UPDATE_INTERVAL_MS) {
+        lastVisualUpdate = visualStamp;
+        drive(next);
+      }
       // Text/state updates are throttled to ~8 Hz — they only feed labels and the aligned check.
       const stamp = Date.now();
-      if (stamp - lastUi > 120) {
+      if (stamp - lastUi > TEXT_UPDATE_INTERVAL_MS) {
         lastUi = stamp;
         setHeading(next);
         setAccuracy(sensorAccuracy);
@@ -73,8 +81,8 @@ export function Qibla() {
       if (cancelled || magnetometerStarted) return;
       magnetometerStarted = true;
       if (!(await Magnetometer.isAvailableAsync()) || cancelled) return;
-      // 10 Hz is responsive for a compass and does not require high-rate sensor permissions.
-      Magnetometer.setUpdateInterval(100);
+      // 4 Hz is sufficient for a handheld compass and reduces battery/JS/UI-thread work.
+      Magnetometer.setUpdateInterval(SENSOR_INTERVAL_MS);
       magnetometerSubscription = Magnetometer.addListener(({ x, y }) => {
         if (Math.hypot(x, y) < 0.01) return;
         publishHeading(magnetometerHeading(x, y), 2);
@@ -113,7 +121,7 @@ export function Qibla() {
   }, [settings.location_set, settings.latitude, settings.longitude]); // eslint-disable-line react-hooks/exhaustive-deps
   const delta = Math.abs(((bearing - current + 540) % 360) - 180);
   const aligned = delta <= 5 && (!sensor || accuracy >= 2);
-  useEffect(() => { pulse.value = withSpring(aligned ? 1.06 : 1, { damping: 8 }); if (aligned && Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); }, [aligned, pulse]);
+  useEffect(() => { pulse.value = withTiming(aligned ? 1.025 : 1, { duration: 180, easing: Easing.out(Easing.quad) }); if (aligned && Platform.OS !== 'web') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {}); }, [aligned, pulse]);
   const dialStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${dial.value}deg` }] }));
   const needleStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${needle.value}deg` }] }));
   const uprightStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${-needle.value}deg` }] }));

@@ -11,8 +11,11 @@ import { setLanguage } from './i18n';
 import { getNotificationPermission, type NotificationPermissionStatus } from './permissions';
 import { blocker as nativeBlocker, checkinId, configureNativeBlocker, isNativeBlocker, scheduleEntries } from './blocker';
 import { TRIAL_DAYS } from './pro';
+import { cancelAlarmNotifications, deviceTimezone } from './alarms';
+import { getCustomAlarmAudioForAlarm, removeCustomAlarmAudio } from './custom-alarm-audio';
 
 export type ScreenName = 'home' | 'quran' | 'focus' | 'progress' | 'settings' | 'qibla' | 'achievements' | 'pro' | 'reader' | 'hajj' | 'alarms' | 'sunnah';
+export const MAIN_SCREENS: ScreenName[] = ['home', 'qibla', 'focus', 'quran', 'progress'];
 export const INTRO_KEY = 'azam-intro-done';
 export const INTRO_PREFS_KEY = 'azam-intro-prefs';
 export const USER_CACHE_KEY = 'azam-user-cache';
@@ -27,6 +30,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermissionStatus>('undetermined');
   const settingsRef = useRef<any>(null);
   const [screen, setScreen] = useState<ScreenName>('home');
+  const [routeStack, setRouteStack] = useState<ScreenName[]>([]);
   const [surah, setSurah] = useState(1);
   const [readerVerse, setReaderVerse] = useState<number | null>(null);
   const [toast, setToast] = useState('');
@@ -100,7 +104,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if ((prefs || seenIntro) && !settingsRef.current?.onboarded && result.user?.user_id) {
       await persistSettings(result.user.user_id, { ...settingsRef.current, ...(prefs || {}), onboarded: true });
     }
-    setUser(result.user); setScreen('home');
+    setUser(result.user); setRouteStack([]); setScreen('home');
   }, [loadSettings, persistSettings]);
   const finishIntro = useCallback(async (prefs: any) => {
     await storage.setItem(INTRO_PREFS_KEY, prefs); await storage.setItem(INTRO_KEY, true);
@@ -202,12 +206,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [syncOffline, user]);
   const logout = async () => {
     if (snoozeTimer.current) clearTimeout(snoozeTimer.current);
+    if (user?.user_id) { try { await cancelAlarmNotifications(user.user_id); } catch { /* Local cleanup continues even if notification APIs fail. */ } }
     try { await api('/auth/logout', {}); } catch { /* Local cleanup always runs. */ }
     try { await signOutGoogle(); } catch { /* Local cleanup always runs. */ }
     try { await nativeBlocker.clearConfig(); } catch { /* Native cleanup is best effort. */ }
     await storage.secureRemove(TOKEN_KEY); await storage.removeItem(USER_CACHE_KEY); setOfflineUser(null);
     setToken(''); setUser(null); setSettings(null); setNotificationPermission('undetermined'); setBlockerSchedule([]); setPendingCheckins([]); setCheckinSyncState('idle'); settingsRef.current = null;
-    setModal(null); setScreen('home'); setColorScheme('light'); setLanguage('id'); queryClient.clear();
+    setModal(null); setRouteStack([]); setScreen('home'); setColorScheme('light'); setLanguage('id'); queryClient.clear();
   };
   const day = dayInZone(settings?.timezone, now);
   const [month, setMonth] = useState(day.slice(0, 7));
@@ -395,10 +400,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const events = useQuery({ queryKey: ['islamic-events', day], queryFn: () => api(`/islamic-events?start=${day}&days=400`).then(r => r.data), enabled: !!user, staleTime: 86400000 });
   const daily = useQuery({ queryKey: ['daily', day], queryFn: () => api(`/quran/daily?day=${day}`).then(r => r.data), enabled: !!user, staleTime: 3600000 });
   // Alarms live on the server (synced across devices) with a local copy so they still load and ring offline.
+  const enrichAlarmAudio = async (list: any[], serverSynced = false) => Promise.all(list.map(async alarm => {
+    const audio = await getCustomAlarmAudioForAlarm(user.user_id, String(alarm.id)).catch(() => null);
+    return { ...alarm, timezone: alarm.timezone || 'Asia/Jakarta', server_synced: serverSynced || alarm.server_synced === true, custom_audio_uri: audio?.uri || null };
+  }));
   const alarms = useQuery({ queryKey: ['alarms', user?.user_id], enabled: !!user, queryFn: async () => {
     const key = `alarms-cache:${user.user_id}`;
-    try { const list = (await api('/alarms')).data; await storage.setItem(key, list as any); return list; }
-    catch (e) { const cached = (await storage.getItem<any>(key, null)) as any[] | null; if (cached) return cached; throw e; }
+    try { const list = await enrichAlarmAudio((await api('/alarms')).data as any[], true); await storage.setItem(key, list as any); return list; }
+    catch (e) { const cached = (await storage.getItem<any>(key, null)) as any[] | null; if (cached) return enrichAlarmAudio(cached); throw e; }
   } });
   const alarmPayload = (input: any) => ({
     label: input.label,
@@ -409,6 +418,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     enabled: !!input.enabled,
     phrase: input.phrase,
     snooze_minutes: input.snooze_minutes,
+    timezone: input.timezone || deviceTimezone(),
   });
   const saveAlarm = async (input: any, id?: string) => {
     if (!user?.user_id) throw new Error('Sesi pengguna belum tersedia.');
@@ -419,14 +429,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const value = {
       ...payload,
       id: localId,
+      custom_audio_uri: input.custom_audio_uri !== undefined ? input.custom_audio_uri : (existing?.custom_audio_uri || null),
+      timezone: payload.timezone,
+      server_synced: existing?.server_synced === true,
       created_at: existing?.created_at || input.created_at || new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
     const next = existing ? current.map(alarm => alarm.id === localId ? value : alarm) : [...current, value];
     queryClient.setQueryData(['alarms', user.user_id], next);
     await storage.setItem(`alarms-cache:${user.user_id}`, next as any);
-    const offlineCreated = localId.startsWith('alarm_offline_');
-    const method = !id || offlineCreated ? 'POST' : 'PUT';
+    // A local alarm keeps its client_id while it is queued. Only a server-acknowledged
+    // record may use PUT; edits made before the first sync must remain one POST.
+    const method = existing?.server_synced === true ? 'PUT' : 'POST';
     await enqueueOfflineMutation(user.user_id, {
       type: 'alarm', key: localId, method,
       path: method === 'POST' ? '/alarms' : `/alarms/${localId}`,
@@ -441,6 +455,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const next = current.filter(alarm => alarm.id !== id);
     queryClient.setQueryData(['alarms', user.user_id], next);
     await storage.setItem(`alarms-cache:${user.user_id}`, next as any);
+    await removeCustomAlarmAudio(user.user_id, id);
     await enqueueOfflineMutation(user.user_id, { type: 'alarm', key: id, method: 'DELETE', path: `/alarms/${id}` });
     void syncOffline(user.user_id).catch(() => {});
   };
@@ -491,8 +506,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       else notify('Catatan salat dibatalkan.');
     } catch (e: any) { notify(e.message); } finally { setChecking(false); }
   };
-  const [lastTab, setLastTab] = useState<ScreenName>('home');
-  const go = (next: ScreenName) => { if (['home', 'qibla', 'focus', 'quran', 'progress'].includes(screen)) setLastTab(screen); setScreen(next); };
+  const go = useCallback((next: ScreenName) => {
+    if (next === screen) return;
+    if (MAIN_SCREENS.includes(next)) setRouteStack([]);
+    else setRouteStack(stack => [...stack, screen]);
+    setScreen(next);
+  }, [screen]);
+  const goBack = useCallback(() => {
+    const target = routeStack[routeStack.length - 1] || 'home';
+    setRouteStack(routeStack.slice(0, -1));
+    setScreen(target);
+  }, [routeStack]);
   const read = (number: number, verse?: number) => { setSurah(number); setReaderVerse(verse ?? null); go('reader'); };
   const snooze = () => {
     if (snoozeTimer.current) clearTimeout(snoozeTimer.current);
@@ -500,7 +524,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notify('Pengingat demonstrasi muncul dalam 5 menit selama sesi Azam tetap terbuka.');
     snoozeTimer.current = setTimeout(() => setModal({ type: 'blocker' }), 5 * 60 * 1000);
   };
-  return <Context.Provider value={{ user, setUser, loading, authError, guest, google, linkGoogle, logout, settings, updateSettings, updateReadingProgress, syncOffline, pendingCheckins, checkinSyncState, notificationPermission, refreshNotificationPermission, screen, go, lastTab, surah, readerVerse, read, introDone, showIntro, setShowIntro, finishIntro,
+  return <Context.Provider value={{ user, setUser, loading, authError, guest, google, linkGoogle, logout, settings, updateSettings, updateReadingProgress, syncOffline, pendingCheckins, checkinSyncState, notificationPermission, refreshNotificationPermission, screen, go, goBack, routeStack, surah, readerVerse, read, introDone, showIntro, setShowIntro, finishIntro,
     toast, notify, modal, setModal, now, day, localMinute, month, setMonth, events, progress, prayers, tomorrowPrayers, daily, checkin, checking, snooze, alarms, saveAlarm, removeAlarm,
     blockerSchedule, blockerScheduleLoading, blockerScheduleLoaded }}>{children}</Context.Provider>;
 }

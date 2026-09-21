@@ -12,6 +12,7 @@ class AzamAdhanBootReceiver : BroadcastReceiver() {
       Intent.ACTION_TIMEZONE_CHANGED,
       Intent.ACTION_TIME_CHANGED -> {
         AzamAdhanScheduler.reconcile(context)
+        AzamDzikirAlarmScheduler.reconcile(context)
         AzamScheduleWorker.schedule(context)
       }
     }
