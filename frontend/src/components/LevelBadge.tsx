@@ -9,8 +9,9 @@ import { BadgeArt } from './BadgeArt';
  * Achievement badge with a signature motion per level:
  * Awan floats and sways · Bintang twinkles · Purnama glows and bobs · Syams rotates with a pulsing halo.
  */
-export function LevelBadge({ name, size = 96, locked = false, style, animate = true }: { name: string; size?: number; locked?: boolean; style?: any; animate?: boolean }) {
+export function LevelBadge({ name, size = 96, locked = false, style, animate = true, tone = 'default' }: { name: string; size?: number; locked?: boolean; style?: any; animate?: boolean; tone?: 'default' | 'warm' }) {
   const { colors } = useTheme();
+  const warm = tone === 'warm';
   const t = useSharedValue(0); const spin = useSharedValue(0);
   useEffect(() => {
     if (!animate || locked) return;
@@ -27,13 +28,13 @@ export function LevelBadge({ name, size = 96, locked = false, style, animate = t
   });
   const haloStyle = useAnimatedStyle(() => ({ opacity: !animate || locked ? 0 : 0.18 + t.value * 0.35, transform: [{ scale: 1 + t.value * 0.12 }] }));
   const sparkleStyle = useAnimatedStyle(() => ({ opacity: !animate || locked ? 0 : t.value, transform: [{ scale: 0.6 + t.value * 0.6 }, { rotate: `${t.value * 90}deg` }] }));
-  const halo = name === 'Awan' ? colors.brandTertiary : name === 'Bintang' ? colors.white : colors.gold;
+  const halo = warm ? '#F7E4A8' : name === 'Awan' ? colors.brandTertiary : name === 'Bintang' ? colors.white : colors.gold;
   return <View style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, style]} testID={`level-badge-${name.toLowerCase()}`}>
     <Animated.View pointerEvents="none" style={[{ position: 'absolute', width: size * 0.92, height: size * 0.92, borderRadius: size * 0.46, backgroundColor: halo }, haloStyle]} />
     <Animated.View style={[{ width: size, height: size }, imageStyle]} accessibilityLabel={`Lencana ${name}`}>
-      <BadgeArt name={name} size={size} locked={locked} />
+      <BadgeArt name={name} size={size} locked={locked} warm={warm} />
     </Animated.View>
     {(name === 'Bintang' || name === 'Syams') && <Animated.View pointerEvents="none" style={[{ position: 'absolute', top: size * 0.06, right: size * 0.08 }, sparkleStyle]}><Icon name="sparkles" size={Math.max(12, size * 0.16)} color={name === 'Syams' ? colors.gold : colors.white} /></Animated.View>}
-    {locked && <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' }}><Icon name="lock-closed" size={size * 0.3} color={colors.onSurfaceTertiary} /></View>}
+    {locked && <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' }}><Icon name="lock-closed" size={size * 0.3} color={warm ? '#7C551C' : colors.onSurfaceTertiary} /></View>}
   </View>;
 }

@@ -3,25 +3,34 @@ import Svg, { Circle, Defs, Ellipse, G, Line, Path, Polygon, RadialGradient, Lin
 import { useTheme } from '@/src/theme';
 
 /** Hand-drawn vector medallions for the four levels: Awan · Bintang · Purnama · Syams. */
-export function BadgeArt({ name, size = 96, locked = false }: { name: string; size?: number; locked?: boolean }) {
+export function BadgeArt({ name, size = 96, locked = false, warm = false }: { name: string; size?: number; locked?: boolean; warm?: boolean }) {
   const { colors } = useTheme();
   const id = name.toLowerCase();
   const star = (cx: number, cy: number, outer: number, inner: number, points = 5) => Array.from({ length: points * 2 }, (_, i) => {
     const r = i % 2 === 0 ? outer : inner; const a = (Math.PI / points) * i - Math.PI / 2;
     return `${(cx + Math.cos(a) * r).toFixed(2)},${(cy + Math.sin(a) * r).toFixed(2)}`;
   }).join(' ');
-  const palette = {
+  const defaultPalette = {
     Awan: { top: colors.brandTertiary, bottom: colors.brandDeep, glow: colors.brandTertiary, ink: colors.white },
     Bintang: { top: colors.brandPrimary, bottom: colors.heroShade, glow: colors.gold, ink: colors.gold },
     Purnama: { top: colors.brandDeep, bottom: colors.heroShade, glow: colors.goldSoft, ink: colors.goldSoft },
     Syams: { top: colors.gold, bottom: colors.brandDeep, glow: colors.gold, ink: colors.gold },
-  }[name as 'Awan' | 'Bintang' | 'Purnama' | 'Syams'] || { top: colors.brandPrimary, bottom: colors.brandDeep, glow: colors.brandTertiary, ink: colors.white };
-  return <Svg width={size} height={size} viewBox="0 0 120 120" opacity={locked ? 0.4 : 1}>
+  };
+  const warmPalette = {
+    Awan: { top: '#F7E4A8', bottom: '#C98A2E', glow: '#FFF4CF', ink: '#7C551C' },
+    Bintang: { top: '#F8DE91', bottom: '#B97822', glow: '#FFF2C4', ink: '#7C551C' },
+    Purnama: { top: '#F9E8B5', bottom: '#C8892A', glow: '#FFF4D4', ink: '#7C551C' },
+    Syams: { top: '#FFE8A1', bottom: '#B96E18', glow: '#FFF2C3', ink: '#7C551C' },
+  };
+  const palette = (warm ? warmPalette : defaultPalette)[name as 'Awan' | 'Bintang' | 'Purnama' | 'Syams'] || (warm ? warmPalette.Awan : defaultPalette.Awan);
+  const cloudTop = warm ? '#FFFDF5' : colors.white;
+  const cloudBottom = warm ? '#F1E2B7' : colors.brandSecondary;
+  return <Svg width={size} height={size} viewBox="0 0 120 120" opacity={locked && !warm ? 0.4 : 1}>
     <Defs>
       <RadialGradient id={`bg-${id}`} cx="50%" cy="35%" r="75%"><Stop offset="0" stopColor={palette.top} /><Stop offset="1" stopColor={palette.bottom} /></RadialGradient>
       <RadialGradient id={`glow-${id}`} cx="50%" cy="50%" r="50%"><Stop offset="0.55" stopColor={palette.glow} stopOpacity="0.9" /><Stop offset="1" stopColor={palette.glow} stopOpacity="0" /></RadialGradient>
       <LinearGradient id={`ring-${id}`} x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor={colors.gold} /><Stop offset="0.5" stopColor={colors.goldSoft} /><Stop offset="1" stopColor={colors.goldText} /></LinearGradient>
-      <LinearGradient id={`cloud-${id}`} x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor={colors.white} /><Stop offset="1" stopColor={colors.brandSecondary} /></LinearGradient>
+      <LinearGradient id={`cloud-${id}`} x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor={cloudTop} /><Stop offset="1" stopColor={cloudBottom} /></LinearGradient>
       <RadialGradient id={`moon-${id}`} cx="40%" cy="35%" r="70%"><Stop offset="0" stopColor={colors.white} /><Stop offset="0.7" stopColor={colors.goldSoft} /><Stop offset="1" stopColor={colors.gold} /></RadialGradient>
       <RadialGradient id={`sun-${id}`} cx="45%" cy="40%" r="60%"><Stop offset="0" stopColor={colors.goldSoft} /><Stop offset="0.6" stopColor={colors.gold} /><Stop offset="1" stopColor={colors.goldText} /></RadialGradient>
       <LinearGradient id={`star-${id}`} x1="0" y1="0" x2="0" y2="1"><Stop offset="0" stopColor={colors.goldSoft} /><Stop offset="0.55" stopColor={colors.gold} /><Stop offset="1" stopColor={colors.goldText} /></LinearGradient>

@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { Image, ImageBackground, ScrollView, View } from 'react-native';
+import { Image, ImageBackground, ScrollView, View, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useApp } from '@/src/AppContext';
 import { makeStyles, useTheme } from '@/src/theme';
-import { IMG, PRAYER_CARD_ASSETS } from '@/src/assets';
+import { IMG } from '@/src/assets';
+import { PrayerCheckinCard } from '@/src/components/PrayerCheckinCard';
 import { Badge, Bg, Icon, IconBox, Logo, Paper, Section, Status, T, Tap } from '@/src/components/ui';
 import { Avatar } from '@/src/components/Avatar';
 import { useI18n } from '@/src/i18n';
@@ -20,23 +21,6 @@ const SKY_TINT: Record<'dawn' | 'day' | 'dusk' | 'night', string[] | null> = {
   night: null,
 };
 const skyPhase = (hour: number): keyof typeof SKY_TINT => hour >= 4 && hour < 6 ? 'dawn' : hour < 17 ? 'day' : hour < 19 ? 'dusk' : 'night';
-const SHOLATKU_BLUE = '#1768A8';
-const SHOLATKU_SUCCESS = '#2E7D5B';
-const SHOLATKU_INK = '#12324E';
-const SHOLATKU_CARD_COLORS: Record<string, [string, string]> = {
-  Subuh: ['#DFF3FF', '#91C9ED'],
-  Zuhur: ['#C8F2FF', '#54C9EC'],
-  Asar: ['#FFF6CF', '#F6D27A'],
-  Magrib: ['#2D8FCB', SHOLATKU_BLUE],
-  Isya: ['#294C76', '#0E1E38'],
-};
-const SHOLATKU_CARD_TEXT: Record<string, string> = {
-  Subuh: '#FFFFFF',
-  Zuhur: SHOLATKU_INK,
-  Asar: SHOLATKU_INK,
-  Magrib: '#FFFFFF',
-  Isya: '#FFFFFF',
-};
 
 export function Home() {
   const { settings, user, go, prayers, tomorrowPrayers, progress, daily, now, setModal, checkin, checking, read, alarms, events } = useApp();
@@ -44,6 +28,13 @@ export function Home() {
   const nextEvent = (events.data || []).find((e: any) => e.days_until >= 0);
   const nextAlarm = soonest(alarms.data, now);
   const s = useStyles(); const { colors } = useTheme(); const [heroSize, setHeroSize] = useState({ w: 0, h: 0 });
+  const { width: windowWidth } = useWindowDimensions();
+  const [prayerRowWidth, setPrayerRowWidth] = useState(0);
+  const availableWidth = prayerRowWidth || Math.max(1, windowWidth - 44);
+  // Reserve exactly five equal slots. Compact gaps keep all prayers on one line
+  // even on small phones; the cap prevents oversized cards on tablets/landscape.
+  const prayerGap = Math.min(6, availableWidth * 0.012);
+  const prayerCardSize = Math.max(1, Math.min(112, Math.floor((availableWidth - 4 * prayerGap) / 5)));
   const timeNow = new Intl.DateTimeFormat('en-GB', { timeZone: prayers.data?.timezone || settings.timezone, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(now);
   const list = prayers.data?.prayers || [];
   const upcomingToday = list.find((p: any) => p.time > timeNow.slice(0, 5));
@@ -85,20 +76,10 @@ export function Home() {
           </View>
         </ImageBackground>
         <View style={s.prayerSection}><View style={s.rowBetween}><T size={15} weight="700">{t('home.today')}</T><T testID="today-prayer-count" size={11} muted>{t('home.doneOf', { n: complete.length })}</T></View>
-          <View style={s.prayerRow}>{list.map((p: any) => {
+          <View testID="today-prayer-row" style={[s.prayerRow, { gap: prayerGap }]} onLayout={event => setPrayerRowWidth(event.nativeEvent.layout.width)}>{list.map((p: any) => {
             const done = complete.includes(p.name); const active = !isTomorrow && next?.name === p.name;
-            const surfaceColors = active ? ['#2188D9', SHOLATKU_BLUE] : SHOLATKU_CARD_COLORS[p.name] || SHOLATKU_CARD_COLORS.Zuhur;
-            const ink = active ? '#FFFFFF' : SHOLATKU_CARD_TEXT[p.name] || SHOLATKU_INK;
-            const asset = PRAYER_CARD_ASSETS[p.name as keyof typeof PRAYER_CARD_ASSETS] || PRAYER_CARD_ASSETS.Zuhur;
-            return <Tap testID={`prayer-checkin-${p.name.toLowerCase()}`} key={p.name} disabled={checking} onPress={() => checkin(p.name)} style={[s.prayerCell, active && s.prayerActive, done && !active && s.prayerDone]} accessibilityLabel={`Catat salat ${p.name}`}>
-              <LinearGradient colors={surfaceColors as any} start={{ x: 0, y: 0 }} end={{ x: 0.9, y: 1 }} style={s.prayerSurface}>
-                <View style={[s.prayerInnerRim, active && s.prayerInnerRimActive]} pointerEvents="none" />
-                <View style={s.skyWrap} pointerEvents="none"><Image source={asset} resizeMode="stretch" style={s.prayerAsset} /></View>
-                {done && <View style={s.doneBadge} pointerEvents="none"><Icon name="checkmark" size={14} color="#FFFFFF" /></View>}
-                <T size={10} weight="700" color={ink} numberOfLines={1} adjustsFontSizeToFit>{prayer(p.name)}</T>
-                <T size={11} weight="700" color={ink} style={s.prayerTime}>{p.time.replace(':', '.')}</T>
-              </LinearGradient>
-            </Tap>;
+            return <PrayerCheckinCard key={p.name} name={p.name} label={prayer(p.name)} time={p.time}
+              done={done} active={active} busy={checking} size={prayerCardSize} onPress={() => { void checkin(p.name); }} />;
           })}</View>
           {prayers.error && <T size={11} muted>{t('common.retry')}</T>}
         </View>
@@ -130,11 +111,7 @@ const useStyles = makeStyles(c => ({
   content: { paddingHorizontal: 22, paddingBottom: 24 }, contentInner: { gap: 20 }, greeting: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12, paddingTop: 4 }, greetingTitle: { letterSpacing: -0.8, lineHeight: 32 },
   streak: { flexDirection: 'row', gap: 4, paddingHorizontal: 12, minHeight: 44, alignItems: 'center', borderRadius: 16, overflow: 'hidden' }, streakBg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   hero: { height: 236, borderRadius: 28, overflow: 'hidden', justifyContent: 'flex-end' }, heroImage: { borderRadius: 28 }, heroShade: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }, heroContent: { padding: 20, gap: 6 }, heroEyebrow: { flexDirection: 'row', gap: 6, alignItems: 'center' }, dot: { width: 6, height: 6, backgroundColor: c.gold, borderRadius: 3 }, heroRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' }, heroTime: { letterSpacing: -2, lineHeight: 54 }, countdown: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: c.glassStrong, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 12, marginBottom: 8 }, heroFooter: { flexDirection: 'row', gap: 6, alignItems: 'center' },
-  prayerSection: { gap: 12 }, rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, prayerRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 2, paddingVertical: 4 },
-  prayerCell: { flex: 1, aspectRatio: 0.58, borderRadius: 999, overflow: 'hidden', backgroundColor: c.surface, borderWidth: 1, borderColor: 'rgba(24,104,112,0.48)', shadowColor: '#244D65', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.2, shadowRadius: 14, elevation: 6 },
-  prayerActive: { borderColor: SHOLATKU_BLUE, shadowColor: SHOLATKU_BLUE, shadowOpacity: 0.36, shadowRadius: 16, elevation: 8 }, prayerDone: { borderColor: SHOLATKU_SUCCESS },
-  prayerSurface: { flex: 1, width: '100%', paddingVertical: 16, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center', gap: 5, borderRadius: 999 }, prayerInnerRim: { position: 'absolute', top: 7, left: 7, right: 7, bottom: 7, borderRadius: 999, borderWidth: 1.2, borderColor: 'rgba(255,255,255,0.78)' }, prayerInnerRimActive: { borderColor: 'rgba(255,255,255,0.32)' },
-  skyWrap: { width: '66%', aspectRatio: 0.72, marginBottom: 5, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderTopLeftRadius: 999, borderTopRightRadius: 999, borderBottomLeftRadius: 24, borderBottomRightRadius: 24, backgroundColor: 'rgba(255,255,255,0.2)' }, prayerAsset: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%' }, doneBadge: { position: 'absolute', right: '9%', top: '5%', width: '22%', aspectRatio: 1, borderRadius: 999, backgroundColor: SHOLATKU_SUCCESS, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#F8FAFC' }, prayerTime: { fontVariant: ['tabular-nums'] },
+  prayerSection: { gap: 12 }, rowBetween: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, justifyContent: 'space-between', alignItems: 'center' }, prayerRow: { flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'center', alignItems: 'center', paddingVertical: 4 },
   blockerCard: { flexDirection: 'row', gap: 12, padding: 12, borderRadius: 22, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, alignItems: 'center' }, blockerArt: { width: 72, height: 72, borderRadius: 18 },
   eventPill: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 18, backgroundColor: c.surface, borderWidth: 1, borderColor: c.goldSoft },
   quickRow: { flexDirection: 'row', gap: 10 }, quickCard: { flex: 1, padding: 12, borderRadius: 22, alignItems: 'center', gap: 4, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border }, quickArt: { width: 52, height: 52, borderRadius: 17 },

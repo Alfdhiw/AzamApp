@@ -22,11 +22,13 @@ function unwrap(previous: number, next: number) { let delta = ((next - previous 
 function magnetometerHeading(x: number, y: number) {
   return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 }
-// Keep sensor updates responsive without creating a new animation on every high-frequency event.
-const FOLLOW = { duration: 90, easing: Easing.linear };
-const SENSOR_INTERVAL_MS = 250;
-const VISUAL_UPDATE_INTERVAL_MS = 160;
+// Keep the sensor responsive while allowing the UI-thread animation to settle between samples.
+// Small magnetic fluctuations should be damped instead of rendered as visible micro-jumps.
+const FOLLOW = { duration: 115, easing: Easing.linear };
+const SENSOR_INTERVAL_MS = 60;
+const VISUAL_UPDATE_INTERVAL_MS = 55;
 const TEXT_UPDATE_INTERVAL_MS = 240;
+const HEADING_FILTER_TAU_MS = 180;
 
 export function Qibla() {
   const { settings, setModal } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { width } = useWindowDimensions();
@@ -53,25 +55,33 @@ export function Qibla() {
     let magnetometerStarted = false;
     let lastUi = 0;
     let lastVisualUpdate = 0;
+    let lastSampleAt = 0;
+    smoothed.current = null;
 
     const publishHeading = (raw: number, sensorAccuracy: number) => {
       if (cancelled || !Number.isFinite(raw)) return;
       const normalized = ((raw % 360) + 360) % 360;
-      // Adaptive smoothing: big turns pass through almost raw (instant response), tiny changes are damped (no jitter).
+      const now = Date.now();
+      const elapsed = lastSampleAt > 0 ? Math.min(250, Math.max(1, now - lastSampleAt)) : SENSOR_INTERVAL_MS;
+      lastSampleAt = now;
+
+      // Time-based circular low-pass filter. This keeps the feel consistent when Android
+      // delivers sensor events at a slightly different rate, while larger turns stay responsive.
       const previous = smoothed.current ?? normalized;
       const delta = unwrap(previous, normalized) - previous;
-      const alpha = Math.min(1, 0.35 + Math.abs(delta) / 25);
+      const baseAlpha = 1 - Math.exp(-elapsed / HEADING_FILTER_TAU_MS);
+      const movementBoost = Math.min(0.22, Math.abs(delta) / 180);
+      const alpha = Math.min(0.6, baseAlpha + movementBoost);
       const next = ((previous + delta * alpha) % 360 + 360) % 360;
       smoothed.current = next;
-      const visualStamp = Date.now();
+      const visualStamp = now;
       if (visualStamp - lastVisualUpdate >= VISUAL_UPDATE_INTERVAL_MS) {
         lastVisualUpdate = visualStamp;
         drive(next);
       }
       // Text/state updates are throttled to ~8 Hz — they only feed labels and the aligned check.
-      const stamp = Date.now();
-      if (stamp - lastUi > TEXT_UPDATE_INTERVAL_MS) {
-        lastUi = stamp;
+      if (now - lastUi > TEXT_UPDATE_INTERVAL_MS) {
+        lastUi = now;
         setHeading(next);
         setAccuracy(sensorAccuracy);
       }
@@ -81,7 +91,7 @@ export function Qibla() {
       if (cancelled || magnetometerStarted) return;
       magnetometerStarted = true;
       if (!(await Magnetometer.isAvailableAsync()) || cancelled) return;
-      // 4 Hz is sufficient for a handheld compass and reduces battery/JS/UI-thread work.
+      // More frequent samples give the low-pass filter enough points to produce a steady turn.
       Magnetometer.setUpdateInterval(SENSOR_INTERVAL_MS);
       magnetometerSubscription = Magnetometer.addListener(({ x, y }) => {
         if (Math.hypot(x, y) < 0.01) return;

@@ -23,6 +23,15 @@ export const PRAYER_CARD_ASSETS = {
   Isya: require('../assets/images/prayer-cards/isya.png'),
 } as const;
 
+// Full card surfaces derived from the supplied artwork, without baked-in times/checkmarks.
+export const PRAYER_BUTTON_BACKGROUNDS = {
+  Subuh: require('../assets/images/prayer-cards/subuh-card.png'),
+  Zuhur: require('../assets/images/prayer-cards/zuhur-card.png'),
+  Asar: require('../assets/images/prayer-cards/asar-card.png'),
+  Magrib: require('../assets/images/prayer-cards/magrib-card.png'),
+  Isya: require('../assets/images/prayer-cards/isya-card.png'),
+} as const;
+
 export const LEVEL_COPY: Record<string, string> = {
   Awan: 'Langkah pertama yang berarti. Satu hari penuh lima waktu.',
   Bintang: 'Tujuh hari merawat niat. Kamu mulai bersinar.',
