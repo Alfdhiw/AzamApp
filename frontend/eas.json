@@ -9,6 +9,28 @@
       "env": {
         "EXPO_PUBLIC_BACKEND_URL": "https://azam-app-tau.vercel.app"
       }
+    },
+    "sideload": {
+      "environment": "preview",
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_BACKEND_URL": "https://azam-app-tau.vercel.app",
+        "AZAM_INCLUDE_ACCESSIBILITY_SERVICE": "false"
+      }
+    },
+    "play": {
+      "environment": "preview",
+      "distribution": "store",
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_BACKEND_URL": "https://azam-app-tau.vercel.app",
+        "AZAM_INCLUDE_ACCESSIBILITY_SERVICE": "true"
+      }
     }
   }
 }

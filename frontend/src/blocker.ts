@@ -12,6 +12,7 @@ export const BLOCKED_PACKAGE_MAP: Record<string, string[]> = {
 };
 
 export const isNativeBlocker = Platform.OS === 'android';
+export const isSystemBlockerIncluded = Constants.expoConfig?.extra?.systemBlockerIncluded !== false;
 
 export function packageCandidates(label: string) {
   return BLOCKED_PACKAGE_MAP[label] || [];
@@ -100,18 +101,19 @@ export function backendUrl() {
 
 export async function configureNativeBlocker(settings: any, schedule: BlockerScheduleEntry[], completedCheckins: string[]) {
   if (!isNativeBlocker) return;
+  const includeSystemBlocker = isSystemBlockerIncluded;
   const readiness = blockerReadiness(settings, schedule);
   const config: BlockerConfig = {
     // Never leave the native service enabled with incomplete inputs. This is
     // also enforced in the Kotlin store so a stale JS state cannot activate it.
-    enabled: !!settings?.blocker_enabled && readiness.ready,
-    adhanSound: settings?.adhan_sound !== false,
+    enabled: includeSystemBlocker && !!settings?.blocker_enabled && readiness.ready,
+    adhanSound: includeSystemBlocker && settings?.adhan_sound !== false,
     backendUrl: backendUrl(),
     timezone: settings?.timezone || 'Asia/Jakarta',
     latitude: Number(settings?.latitude),
     longitude: Number(settings?.longitude),
-    blockedPackages: blockedPackagesForSettings(settings),
-    blockedPrayers: Array.isArray(settings?.blocked_prayers) ? settings.blocked_prayers : [],
+    blockedPackages: includeSystemBlocker ? blockedPackagesForSettings(settings) : [],
+    blockedPrayers: includeSystemBlocker && Array.isArray(settings?.blocked_prayers) ? settings.blocked_prayers : [],
     reminderMinutes: Number(settings?.reminder_minutes ?? 10),
     schedule,
     completedCheckins,

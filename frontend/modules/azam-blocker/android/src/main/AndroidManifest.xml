@@ -1,21 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <queries>
+    <intent>
+      <action android:name="android.intent.action.MAIN" />
+      <category android:name="android.intent.category.LAUNCHER" />
+    </intent>
+  </queries>
   <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
   <application>
-    <service
-      android:name=".AzamAccessibilityService"
-      android:label="@string/azam_accessibility_service_name"
-      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
-      android:exported="true"
-      android:stopWithTask="false">
-      <intent-filter>
-        <action android:name="android.accessibilityservice.AccessibilityService" />
-      </intent-filter>
-      <meta-data
-        android:name="android.accessibilityservice"
-        android:resource="@xml/azam_accessibility_service_config" />
-    </service>
     <service
       android:name=".AzamAdhanPlaybackService"
       android:exported="false"
