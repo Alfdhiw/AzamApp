@@ -37,18 +37,41 @@ class AzamAccessibilityService : AccessibilityService() {
   private var overlayEntryId: String? = null
   private var previousPackage: String? = null
   private var activeTargetPackage: String? = null
+  private val mainHandler = Handler(Looper.getMainLooper())
+  private var cancelHold: (() -> Unit)? = null
+  private var openingAzamUntil = 0L
+  private var lastForegroundPackage: String? = null
+  private val finishHandoff = Runnable {
+    openingAzamUntil = 0L
+    lastForegroundPackage?.let { reconcileForeground(it) }
+  }
 
   override fun onServiceConnected() {
     instance = this
     serviceInfo = serviceInfo.apply {
-      eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED
+      eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
       feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
       notificationTimeout = 100
     }
   }
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+    // Window-list changes include our own add/removeView operations, not app navigation.
+    if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
     val foregroundPackage = event?.packageName?.toString() ?: return
+    // A View in the overlay also reports Azam's package. Only an actual Azam
+    // Activity is a navigation event; never dismiss the overlay for its own UI.
+    if (foregroundPackage == packageName() && !isAzamActivity(event.className?.toString())) return
+    lastForegroundPackage = foregroundPackage
+    if (foregroundPackage == packageName()) {
+      openingAzamUntil = 0L
+      mainHandler.removeCallbacks(finishHandoff)
+    }
+    if (SystemClock.uptimeMillis() < openingAzamUntil) return
+    reconcileForeground(foregroundPackage)
+  }
+
+  private fun reconcileForeground(foregroundPackage: String) {
     if (foregroundPackage == packageName() || safePackages().contains(foregroundPackage)) {
       clearOverlay()
       return
@@ -63,6 +86,9 @@ class AzamAccessibilityService : AccessibilityService() {
       clearOverlay()
       return
     }
+    if (overlay != null && (overlayEntryId != entry.id || activeTargetPackage != foregroundPackage)) {
+      clearOverlay()
+    }
     previousPackage = foregroundPackage
     activeTargetPackage = foregroundPackage
     if (overlay == null) showOverlay(entry, foregroundPackage)
@@ -71,12 +97,17 @@ class AzamAccessibilityService : AccessibilityService() {
   override fun onInterrupt() = clearOverlay()
 
   override fun onDestroy() {
+    mainHandler.removeCallbacksAndMessages(null)
     clearOverlay()
     if (instance === this) instance = null
     super.onDestroy()
   }
 
   fun onNativeCheckin(checkinId: String, completed: Boolean) {
+    if (Looper.myLooper() != Looper.getMainLooper()) {
+      mainHandler.post { onNativeCheckin(checkinId, completed) }
+      return
+    }
     if (!completed) {
       clearOverlay()
       return
@@ -95,6 +126,12 @@ class AzamAccessibilityService : AccessibilityService() {
   }
 
   fun clearOverlay() {
+    if (Looper.myLooper() != Looper.getMainLooper()) {
+      mainHandler.post { clearOverlay() }
+      return
+    }
+    cancelHold?.invoke()
+    cancelHold = null
     overlay?.let { view ->
       runCatching { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(view) }
     }
@@ -102,6 +139,14 @@ class AzamAccessibilityService : AccessibilityService() {
     overlayStatusText = null
     overlayEntryId = null
     activeTargetPackage = null
+  }
+
+  private fun isAzamActivity(className: String?): Boolean {
+    if (className == null) return false
+    return runCatching {
+      packageManager.getActivityInfo(ComponentName(packageName(), className), 0)
+      true
+    }.getOrDefault(false)
   }
 
   fun onNativeAdhanStarted(entryId: String) {
@@ -115,7 +160,9 @@ class AzamAccessibilityService : AccessibilityService() {
   private fun showOverlay(entry: BlockerScheduleEntry, targetPackage: String) {
     val manager = getSystemService(WINDOW_SERVICE) as WindowManager
     val root = FrameLayout(this).apply {
-      setBackgroundColor(Color.parseColor("#F5091F32"))
+      setBackgroundColor(Color.parseColor("#091F32"))
+      // Consume touches outside the card too; the target app must not receive them.
+      isClickable = true
       setPadding(dp(20), 0, dp(20), 0)
     }
     val card = LinearLayout(this).apply {
@@ -194,7 +241,7 @@ class AzamAccessibilityService : AccessibilityService() {
     }
     updateProgress = object : Runnable {
       override fun run() {
-        if (holdStartedAt == 0L || overlay == null) {
+        if (holdStartedAt == 0L || overlay !== root) {
           holdStartedAt = 0L
           return
         }
@@ -213,6 +260,7 @@ class AzamAccessibilityService : AccessibilityService() {
         }
       }
     }
+    cancelHold = { holdHandler.removeCallbacks(updateProgress); holdStartedAt = 0L }
     button.setOnTouchListener { view, event ->
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
@@ -256,7 +304,7 @@ class AzamAccessibilityService : AccessibilityService() {
       -1,
       -1,
       overlayType(),
-      WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+      WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
       PixelFormat.TRANSLUCENT,
     ).apply { gravity = Gravity.FILL }
     runCatching {
@@ -264,6 +312,7 @@ class AzamAccessibilityService : AccessibilityService() {
       overlay = root
       overlayStatusText = status
       overlayEntryId = entry.id
+      activeTargetPackage = targetPackage
     }.onFailure { clearOverlay() }
   }
 
@@ -281,7 +330,6 @@ class AzamAccessibilityService : AccessibilityService() {
   }
 
   private fun openAzam(entry: BlockerScheduleEntry, targetPackage: String) {
-    clearOverlay()
     val uri = Uri.Builder().scheme("azam").authority("blocker").path("/")
       .appendQueryParameter("date", entry.date)
       .appendQueryParameter("prayer", entry.prayer)
@@ -291,7 +339,18 @@ class AzamAccessibilityService : AccessibilityService() {
       setPackage(packageName())
       addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }
-    runCatching { startActivity(intent) }
+    // Removing the overlay can expose one last target event before Azam opens.
+    // Keep a bounded handoff so that event cannot immediately recreate it.
+    runCatching { startActivity(intent) }.onSuccess {
+      openingAzamUntil = SystemClock.uptimeMillis() + 1_500L
+      mainHandler.removeCallbacks(finishHandoff)
+      mainHandler.postDelayed(finishHandoff, 1_500L)
+      clearOverlay()
+    }.onFailure {
+      cancelHold?.invoke()
+      clearOverlay()
+      showOverlay(entry, targetPackage)
+    }
   }
 
   private fun safePackages(): Set<String> {
