@@ -7,7 +7,7 @@ import { Magnetometer } from 'expo-sensors';
 import Slider from '@react-native-community/slider';
 import Svg, { Circle, G, Line, Text as SvgText } from 'react-native-svg';
 import { useQuery } from '@tanstack/react-query';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useApp } from '@/src/AppContext';
 import { api } from '@/src/api';
 import { makeStyles, useTheme } from '@/src/theme';
@@ -22,13 +22,15 @@ function unwrap(previous: number, next: number) { let delta = ((next - previous 
 function magnetometerHeading(x: number, y: number) {
   return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 }
-// Keep the sensor responsive while allowing the UI-thread animation to settle between samples.
-// Small magnetic fluctuations should be damped instead of rendered as visible micro-jumps.
-const FOLLOW = { duration: 115, easing: Easing.linear };
-const SENSOR_INTERVAL_MS = 60;
-const VISUAL_UPDATE_INTERVAL_MS = 55;
+// Retargeting a timing animation on every sensor event cancels the previous animation and
+// produces visible steps on slower Android devices. A clamped spring retargets smoothly on
+// the UI thread without creating an animation queue.
+const FOLLOW = { damping: 28, stiffness: 190, mass: 0.7, overshootClamping: true, restDisplacementThreshold: 0.1, restSpeedThreshold: 0.1 };
+const SENSOR_INTERVAL_MS = 40;
+const VISUAL_UPDATE_INTERVAL_MS = 32;
 const TEXT_UPDATE_INTERVAL_MS = 240;
-const HEADING_FILTER_TAU_MS = 180;
+const HEADING_FILTER_TAU_MS = 220;
+const MAX_FILTERED_STEP_DEG = 30;
 
 export function Qibla() {
   const { settings, setModal } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { width } = useWindowDimensions();
@@ -36,15 +38,16 @@ export function Qibla() {
   const [heading, setHeading] = useState<number | null>(null); const [accuracy, setAccuracy] = useState(0); const [simulated, setSimulated] = useState(0);
   const query = useQuery({ queryKey: ['qibla', settings.latitude, settings.longitude], queryFn: () => api(`/qibla?latitude=${settings.latitude}&longitude=${settings.longitude}`).then(r => r.data) });
   const bearing = query.data?.bearing || 0; const bearingRef = useRef(bearing);
-  const dial = useSharedValue(0); const needle = useSharedValue(0); const pulse = useSharedValue(1); const last = useRef(0); const smoothed = useRef<number | null>(null);
+  const dial = useSharedValue(0); const needle = useSharedValue(0); const pulse = useSharedValue(1); const last = useRef(0); const lastNeedle = useRef(0); const smoothed = useRef<number | null>(null);
   const sensor = heading !== null;
   const current = sensor ? heading : simulated;
-  // Pushes a heading into the dial/needle shared values. Called straight from the sensor callback so
-  // the UI thread follows the phone with zero React re-render latency.
+  // Pushes a heading into the dial/needle shared values. The sensor callback only updates the
+  // target; Reanimated performs the actual interpolation on the UI thread.
   const drive = (value: number, animate = true) => {
     const target = unwrap(last.current, value); last.current = target;
-    if (animate) { dial.value = withTiming(-target, FOLLOW); needle.value = withTiming(bearingRef.current - target, FOLLOW); }
-    else { dial.value = -target; needle.value = bearingRef.current - target; }
+    const needleTarget = unwrap(lastNeedle.current, bearingRef.current - target); lastNeedle.current = needleTarget;
+    if (animate) { dial.value = withSpring(-target, FOLLOW); needle.value = withSpring(needleTarget, FOLLOW); }
+    else { dial.value = -target; needle.value = needleTarget; }
   };
   useEffect(() => { bearingRef.current = bearing; drive(last.current, false); }, [bearing]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!sensor) drive(simulated); }, [simulated, sensor]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -66,12 +69,13 @@ export function Qibla() {
       lastSampleAt = now;
 
       // Time-based circular low-pass filter. This keeps the feel consistent when Android
-      // delivers sensor events at a slightly different rate, while larger turns stay responsive.
+      // delivers sensor events at a slightly different rate. Limit each accepted step as well,
+      // because magnetic interference can otherwise create a one-frame jump.
       const previous = smoothed.current ?? normalized;
-      const delta = unwrap(previous, normalized) - previous;
+      const rawDelta = unwrap(previous, normalized) - previous;
+      const delta = Math.sign(rawDelta) * Math.min(Math.abs(rawDelta), Math.min(MAX_FILTERED_STEP_DEG, Math.max(8, elapsed * 0.75)));
       const baseAlpha = 1 - Math.exp(-elapsed / HEADING_FILTER_TAU_MS);
-      const movementBoost = Math.min(0.22, Math.abs(delta) / 180);
-      const alpha = Math.min(0.6, baseAlpha + movementBoost);
+      const alpha = Math.min(0.38, Math.max(0.1, baseAlpha));
       const next = ((previous + delta * alpha) % 360 + 360) % 360;
       smoothed.current = next;
       const visualStamp = now;
