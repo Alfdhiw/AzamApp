@@ -8,13 +8,14 @@ import { Badge, Button, Card, Icon, Page, Paper, Section, Status, T, Tap } from 
 import { PulseFlame } from '@/src/components/SkyLife';
 import { LevelBadge } from '@/src/components/LevelBadge';
 import { dateKeyAddDays, dateKeyMonthParts, daysInMonth, formatDateKey, formatMonthKey, monthKeyAdd, weekdayIndex } from '@/src/utils/dateKeys';
+import { TabSwipeNativeControl } from '@/src/tab-swipe';
 export { LevelBadge };
 
 export function AchievementSlides({ levels, best }: { levels: any[]; best: number }) {
   const s = useStyles(); const { colors } = useTheme(); const { width } = useWindowDimensions(); const [index, setIndex] = useState(0); const { setModal } = useApp();
   const cardWidth = Math.min(width, 560) - 44;
   return <View style={{ gap: 10 }}>
-    <FlatList testID="achievement-slides" data={levels} horizontal pagingEnabled showsHorizontalScrollIndicator={false} keyExtractor={l => l.name} snapToInterval={cardWidth + 12} decelerationRate="fast"
+    <TabSwipeNativeControl><FlatList testID="achievement-slides" data={levels} horizontal pagingEnabled showsHorizontalScrollIndicator={false} keyExtractor={l => l.name} snapToInterval={cardWidth + 12} decelerationRate="fast"
       onMomentumScrollEnd={e => setIndex(Math.round(e.nativeEvent.contentOffset.x / (cardWidth + 12)))} contentContainerStyle={{ gap: 12 }}
       renderItem={({ item }) => <ImageBackground source={IMG.shareBg} style={[s.slide, { width: cardWidth }]} imageStyle={{ borderRadius: 26 }} testID={`achievement-${item.name.toLowerCase()}`}>
         <LinearGradient colors={[colors.transparent, colors.overlay]} style={s.slideShade} />
@@ -23,7 +24,7 @@ export function AchievementSlides({ levels, best }: { levels: any[]; best: numbe
         <View style={s.track}><View style={[s.fill, { width: `${Math.min(100, best / item.days * 100)}%` }]} /></View>
         <T size={10} color={colors.heroMuted}>{Math.min(best, item.days)} / {item.days} hari</T>
         {item.unlocked && <Button size="sm" testID={`achievement-share-${item.name.toLowerCase()}`} title="Bagikan lencana" icon="share-social" variant="gold" onPress={() => setModal({ type: 'share-badge', level: item })} />}
-      </ImageBackground>} />
+      </ImageBackground>} /></TabSwipeNativeControl>
     <View style={s.dots}>{levels.map((l, i) => <View key={l.name} style={[s.dot, i === index && s.dotOn]} />)}</View>
   </View>;
 }

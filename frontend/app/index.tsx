@@ -30,6 +30,7 @@ import { useI18n } from '@/src/i18n';
 import { storage } from '@/src/utils/storage';
 import { ANDROID_POWER_GUIDE_KEY } from '@/src/android-power-guide';
 import { isNativeBlockerModuleAvailable } from '@/src/blocker';
+import { markNestedTabSwipe, resetNestedTabSwipe, TabSwipeProvider, wasNestedTabSwipeStarted } from '@/src/tab-swipe';
 
 const TABS: { key: ScreenName; label: 'tab.home' | 'tab.qibla' | 'tab.focus' | 'tab.quran' | 'tab.progress'; icon: string; selected: string }[] = [
   { key: 'home', label: 'tab.home', icon: 'home-outline', selected: 'home' },
@@ -87,7 +88,7 @@ export default function Index() {
   }, [modal, needsIntro, settings?.onboarded, setModal, t, user?.user_id]);
   const tabSwipeGesture = useMemo(() => {
     const currentIndex = TABS.findIndex(tab => tab.key === screen);
-    const needsEdgeStart = screen === 'qibla' || screen === 'quran' || screen === 'progress';
+    const edgeStartOnly = screen === 'qibla';
     const frameWidth = Math.min(windowWidth, 560);
     const frameLeft = Math.max(0, (windowWidth - frameWidth) / 2);
     return Gesture.Pan()
@@ -96,7 +97,8 @@ export default function Index() {
       .activeOffsetX([-20, 20])
       .failOffsetY([-14, 14])
       .onTouchesDown((event, stateManager) => {
-        if (!needsEdgeStart) return;
+        resetNestedTabSwipe();
+        if (!edgeStartOnly) return;
         const touch = event.allTouches[0];
         if (!touch) return;
         const localX = touch.absoluteX - frameLeft;
@@ -105,6 +107,7 @@ export default function Index() {
         if (!startsNearSide) stateManager.fail();
       })
       .onEnd(event => {
+        if (wasNestedTabSwipeStarted()) return;
         const dx = event.translationX;
         const dy = event.translationY;
         if (Math.abs(dx) < 72 || Math.abs(dx) < Math.abs(dy) * 1.25) return;
@@ -113,10 +116,15 @@ export default function Index() {
         if (nextTab) go(nextTab.key);
       });
   }, [go, modal, routeStack.length, screen, windowWidth]);
+  const tabSwipeContext = useMemo(() => ({
+    parentGesture: tabSwipeGesture,
+    enabled: tabScreen && !modal && routeStack.length === 0,
+    markNestedGesture: markNestedTabSwipe,
+  }), [modal, routeStack.length, tabScreen, tabSwipeGesture]);
   return <View style={s.root}><StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
     <SafeAreaView style={s.frame} edges={user && !needsIntro ? ['top', 'bottom'] : []}>
       {loading || introDone === null ? <Loading /> : needsIntro ? <Intro /> : !user ? <Welcome /> : <>
-        <GestureDetector gesture={tabSwipeGesture}><View testID="main-tab-swipe-area" style={s.content}>{screens[screen as ScreenName]}</View></GestureDetector>
+        <TabSwipeProvider value={tabSwipeContext}><GestureDetector gesture={tabSwipeGesture}><View testID="main-tab-swipe-area" style={s.content}>{screens[screen as ScreenName]}</View></GestureDetector></TabSwipeProvider>
         {tabScreen && <View style={s.navWrap}><View style={s.nav}>{TABS.map(tab => {
           const active = screen === tab.key;
           return <Tap testID={`tab-${tab.key}`} key={tab.key} onPress={() => go(tab.key)} style={s.tab} accessibilityRole="tab" accessibilityState={{ selected: active }}>
