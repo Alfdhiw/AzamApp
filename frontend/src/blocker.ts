@@ -13,6 +13,7 @@ export const BLOCKED_PACKAGE_MAP: Record<string, string[]> = {
 
 export const isNativeBlocker = Platform.OS === 'android';
 export const isSystemBlockerIncluded = Constants.expoConfig?.extra?.systemBlockerIncluded !== false;
+export const BLOCKER_SCHEDULE_DAYS = 14;
 
 export function packageCandidates(label: string) {
   return BLOCKED_PACKAGE_MAP[label] || [];

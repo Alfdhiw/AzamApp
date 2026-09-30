@@ -30,6 +30,7 @@ data class BlockerConfig(
 )
 
 object BlockerStore {
+  const val SCHEDULE_WINDOW_DAYS = 14
   private const val PREFS = "azam_blocker"
   private const val CONFIG = "config"
   private const val LAST_ADHAN_ENTRY_ID = "lastAdhanEntryId"

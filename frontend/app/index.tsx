@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from 'react';
-import { BackHandler, Platform, View } from 'react-native';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { BackHandler, I18nManager, Platform, View, useWindowDimensions } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import * as Linking from 'expo-linking';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -26,6 +27,9 @@ import { Hajj } from '@/src/screens/Hajj';
 import { SunnahScreen } from '@/src/screens/Sunnah';
 import { SunnahNotifications } from '@/src/components/SunnahNotifications';
 import { useI18n } from '@/src/i18n';
+import { storage } from '@/src/utils/storage';
+import { ANDROID_POWER_GUIDE_KEY } from '@/src/android-power-guide';
+import { isNativeBlockerModuleAvailable } from '@/src/blocker';
 
 const TABS: { key: ScreenName; label: 'tab.home' | 'tab.qibla' | 'tab.focus' | 'tab.quran' | 'tab.progress'; icon: string; selected: string }[] = [
   { key: 'home', label: 'tab.home', icon: 'home-outline', selected: 'home' },
@@ -36,7 +40,9 @@ const TABS: { key: ScreenName; label: 'tab.home' | 'tab.qibla' | 'tab.focus' | '
 ];
 export default function Index() {
   const { user, loading, settings, screen, go, goBack, routeStack, modal, setModal, introDone, showIntro } = useApp(); const { colors, scheme } = useTheme(); const s = useStyles(); const { t } = useI18n();
+  const { width: windowWidth } = useWindowDimensions();
   const pendingBlocker = useRef<any>(null);
+  const checkedPowerGuide = useRef(false);
   useEffect(() => {
     if (Platform.OS === 'web') return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -69,10 +75,48 @@ export default function Index() {
   const tabScreen = TABS.some(tab => tab.key === screen);
   const screens: Record<ScreenName, React.ReactNode> = { home: <Home />, quran: <Quran />, focus: <Focus />, progress: <Progress />, reader: <Reader />, qibla: <Qibla />, achievements: <Achievements />, settings: <Settings />, pro: <Pro />, hajj: <Hajj />, alarms: <Alarms />, sunnah: <SunnahScreen /> };
   const needsIntro = showIntro || (!user && introDone === false) || (!!user && settings && !settings.onboarded);
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !isNativeBlockerModuleAvailable() || needsIntro || !user?.user_id || !settings?.onboarded || modal || checkedPowerGuide.current) return;
+    checkedPowerGuide.current = true;
+    void (async () => {
+      const shown = await storage.getItem(ANDROID_POWER_GUIDE_KEY, false);
+      if (shown) return;
+      await storage.setItem(ANDROID_POWER_GUIDE_KEY, true);
+      setModal({ type: 'info', title: t('settings.powerGuideTitle'), message: t('settings.powerGuideMessage'), actionTitle: t('settings.powerGuideAction'), action: () => Linking.openSettings() });
+    })();
+  }, [modal, needsIntro, settings?.onboarded, setModal, t, user?.user_id]);
+  const tabSwipeGesture = useMemo(() => {
+    const currentIndex = TABS.findIndex(tab => tab.key === screen);
+    const needsEdgeStart = screen === 'qibla' || screen === 'quran' || screen === 'progress';
+    const frameWidth = Math.min(windowWidth, 560);
+    const frameLeft = Math.max(0, (windowWidth - frameWidth) / 2);
+    return Gesture.Pan()
+      .enabled(currentIndex >= 0 && !modal && routeStack.length === 0)
+      .runOnJS(true)
+      .activeOffsetX([-20, 20])
+      .failOffsetY([-14, 14])
+      .onTouchesDown((event, stateManager) => {
+        if (!needsEdgeStart) return;
+        const touch = event.allTouches[0];
+        if (!touch) return;
+        const localX = touch.absoluteX - frameLeft;
+        const startsNearSide = (localX >= 28 && localX <= 72)
+          || (localX >= frameWidth - 72 && localX <= frameWidth - 28);
+        if (!startsNearSide) stateManager.fail();
+      })
+      .onEnd(event => {
+        const dx = event.translationX;
+        const dy = event.translationY;
+        if (Math.abs(dx) < 72 || Math.abs(dx) < Math.abs(dy) * 1.25) return;
+        const step = I18nManager.isRTL ? (dx > 0 ? 1 : -1) : (dx < 0 ? 1 : -1);
+        const nextTab = TABS[currentIndex + step];
+        if (nextTab) go(nextTab.key);
+      });
+  }, [go, modal, routeStack.length, screen, windowWidth]);
   return <View style={s.root}><StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
     <SafeAreaView style={s.frame} edges={user && !needsIntro ? ['top', 'bottom'] : []}>
       {loading || introDone === null ? <Loading /> : needsIntro ? <Intro /> : !user ? <Welcome /> : <>
-        <View style={s.content}>{screens[screen as ScreenName]}</View>
+        <GestureDetector gesture={tabSwipeGesture}><View testID="main-tab-swipe-area" style={s.content}>{screens[screen as ScreenName]}</View></GestureDetector>
         {tabScreen && <View style={s.navWrap}><View style={s.nav}>{TABS.map(tab => {
           const active = screen === tab.key;
           return <Tap testID={`tab-${tab.key}`} key={tab.key} onPress={() => go(tab.key)} style={s.tab} accessibilityRole="tab" accessibilityState={{ selected: active }}>

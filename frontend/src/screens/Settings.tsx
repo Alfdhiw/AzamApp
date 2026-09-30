@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
-import { ActivityIndicator, ImageBackground, Linking, Platform, Switch, View } from 'react-native';
+import { ActivityIndicator, AppState, ImageBackground, Linking, Platform, Switch, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useQueryClient } from '@tanstack/react-query';
 import { useApp } from '@/src/AppContext';
@@ -12,7 +12,7 @@ import { LANGUAGES, useI18n } from '@/src/i18n';
 import { startTrialPatch, trialInfo } from '@/src/pro';
 import { Avatar } from '@/src/components/Avatar';
 import { pauseAdhanPreview, playAdhanPreview, resumeAdhanPreview, stopAdhan, useAdhanPreviewState, type AdhanPreviewState } from '@/src/components/AdhanPlayer';
-import { blocker, isNativeBlockerModuleAvailable } from '@/src/blocker';
+import { blocker, getNativeAlarmTimingStatus, isNativeBlockerModuleAvailable, isSystemBlockerIncluded } from '@/src/blocker';
 import { isNativeWidgetAvailable } from '@/src/widgets/widgetData';
 import { Badge, Button, Card, Icon, IconBox, Page, Section, T, Tap } from '@/src/components/ui';
 
@@ -73,6 +73,7 @@ export function Settings() {
   const fallbackPreviewState = useAdhanPreviewState();
   const [previewSource, setPreviewSource] = useState<'native' | 'fallback' | null>(null);
   const [nativePreviewState, setNativePreviewState] = useState<AdhanPreviewState>('idle');
+  const [androidSystemStatus, setAndroidSystemStatus] = useState<{ supported: boolean; enabled: boolean; serviceEnabled: boolean; exactSupported: boolean; exactGranted: boolean } | null>(null);
   const previewState = previewSource === 'native' ? nativePreviewState : previewSource === 'fallback' ? fallbackPreviewState : 'idle';
   useEffect(() => {
     if (!nativeModuleAvailable) return;
@@ -86,6 +87,26 @@ export function Settings() {
     void sync();
     const timer = setInterval(() => void sync(), 600);
     return () => { active = false; clearInterval(timer); };
+  }, [nativeModuleAvailable]);
+  useEffect(() => {
+    if (!nativeModuleAvailable) return;
+    let active = true;
+    const refresh = async () => {
+      const [blockerStatus, alarmStatus] = await Promise.all([
+        blocker.getStatus().catch(() => ({ supported: false, enabled: false, serviceEnabled: false })),
+        getNativeAlarmTimingStatus().catch(() => ({ supported: false, exactGranted: false, usingExact: false })),
+      ]);
+      if (active) setAndroidSystemStatus({
+        supported: blockerStatus.supported,
+        enabled: blockerStatus.enabled,
+        serviceEnabled: blockerStatus.serviceEnabled,
+        exactSupported: alarmStatus.supported,
+        exactGranted: alarmStatus.exactGranted,
+      });
+    };
+    void refresh();
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') void refresh(); });
+    return () => { active = false; subscription.remove(); };
   }, [nativeModuleAvailable]);
   const notificationValue = !settings.notifications ? t('settings.notifOff') : notificationPermission === 'granted' ? t('settings.notifGranted') : notificationPermission === 'denied' ? t('settings.notifDenied') : notificationPermission === 'unsupported' ? t('settings.notifUnsupported') : t('settings.notifUndetermined');
   const toggleDark = (v: boolean) => { if (!pro) { notify(t('pro.needTrial')); go('pro'); return; } updateSettings({ dark: v }); };
@@ -147,6 +168,12 @@ export function Settings() {
       <SettingRow testID="settings-alarm-button" icon="alarm-outline" title={t('settings.alarm')} value={t('settings.alarmValue', { n: (alarms.data || []).filter((a: any) => a.enabled).length })} onPress={() => go('alarms')} />
       <View style={s.settingRow}><IconBox name="people-outline" size={40} icon={19} /><View style={{ flex: 1 }}><T size={13} weight="600">{t('settings.gender')}</T><T size={10} muted>{gender}</T></View><View style={{ flexDirection: 'row', gap: 6 }}>{[['pria', 'man'], ['wanita', 'woman']].map(([key, icon]) => <Tap key={key} testID={`settings-gender-${key}`} onPress={() => updateSettings({ gender: key })} style={[s.genderBtn, settings.gender === key && s.genderOn]}><Icon name={icon} size={18} color={settings.gender === key ? colors.onBrandPrimary : colors.muted} /></Tap>)}</View></View>
     </Card></View>
+    {Platform.OS === 'android' && <View style={s.group}><Section title={t('settings.androidGroup')} /><Card style={s.groupCard}>
+      <SettingRow testID="settings-accessibility-status" icon="accessibility-outline" title={t('settings.androidAccessibility')} value={!nativeModuleAvailable ? t('settings.androidModuleMissing') : !isSystemBlockerIncluded ? t('settings.androidBlockerExcluded') : !androidSystemStatus ? t('settings.androidChecking') : !androidSystemStatus.supported ? t('settings.androidUnavailable') : androidSystemStatus.serviceEnabled ? (androidSystemStatus.enabled ? t('settings.androidBlockerOn') : t('settings.androidPermissionOnly')) : t('settings.androidPermissionMissing')} onPress={() => { if (nativeModuleAvailable && isSystemBlockerIncluded) void blocker.openAccessibilitySettings().catch(() => Linking.openSettings()); }} />
+      <SettingRow testID="settings-exact-alarm-status" icon="alarm-outline" title={t('settings.androidExactAlarm')} value={!nativeModuleAvailable ? t('settings.androidNativeOnly') : !androidSystemStatus ? t('settings.androidChecking') : !androidSystemStatus.exactSupported ? t('settings.androidExactNotRequired') : androidSystemStatus.exactGranted ? t('settings.androidExactGranted') : t('settings.androidExactDenied')} onPress={() => { if (androidSystemStatus?.exactSupported && !androidSystemStatus.exactGranted) void blocker.openExactAlarmSettings().catch(() => Linking.openSettings()); }} />
+      {androidSystemStatus?.exactSupported && !androidSystemStatus.exactGranted && <Button testID="settings-exact-alarm-open-button" title={t('settings.androidExactOpen')} icon="time-outline" variant="secondary" size="sm" onPress={() => void blocker.openExactAlarmSettings().catch(() => Linking.openSettings())} />}
+      <SettingRow testID="settings-background-guide-button" icon="battery-charging-outline" title={t('settings.androidPowerGuide')} value={t('settings.androidPowerGuideSub')} onPress={() => setModal({ type: 'info', title: t('settings.powerGuideTitle'), message: t('settings.powerGuideMessage'), actionTitle: t('settings.powerGuideAction'), action: () => Linking.openSettings() })} />
+    </Card></View>}
     <View style={s.group}><Section title={t('settings.display')} /><Card style={s.groupCard}>
       <View style={s.settingRow}><IconBox name="person-circle-outline" size={40} icon={19} /><View style={{ flex: 1 }}><T size={13} weight="600">{t('settings.homePhoto')}</T><T size={10} muted>{!user.photo_path ? t('settings.homePhotoNeed') : settings.home_photo ? t('settings.homePhotoOn') : t('settings.homePhotoOff')}</T></View><Switch testID="settings-home-photo-switch" value={!!settings.home_photo && !!user.photo_path} disabled={!user.photo_path} onValueChange={(v) => updateSettings({ home_photo: v })} trackColor={switchTrack} thumbColor={colors.white} ios_backgroundColor={colors.solidStrong} /></View>
       <SettingRow testID="settings-language-button" icon="language-outline" title={t('settings.language')} value={`${language.native} · ${language.label}`} onPress={() => setModal({ type: 'language' })}><View style={s.langPill}><T size={10} weight="800" color={colors.onBrandSecondary}>{language.flag}</T></View></SettingRow>

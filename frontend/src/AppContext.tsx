@@ -9,7 +9,7 @@ import { storage } from './utils/storage';
 import { setColorScheme } from './theme';
 import { setLanguage } from './i18n';
 import { getNotificationPermission, type NotificationPermissionStatus } from './permissions';
-import { blocker as nativeBlocker, checkinId, configureNativeBlocker, isNativeBlocker, scheduleEntries } from './blocker';
+import { BLOCKER_SCHEDULE_DAYS, blocker as nativeBlocker, checkinId, configureNativeBlocker, isNativeBlocker, scheduleEntries } from './blocker';
 import { TRIAL_DAYS } from './pro';
 import { cancelAlarmNotifications, deviceTimezone } from './alarms';
 import { getCustomAlarmAudioForAlarm, removeCustomAlarmAudio } from './custom-alarm-audio';
@@ -336,7 +336,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const loadSchedule = async () => {
       setBlockerScheduleLoading(true);
       setBlockerScheduleLoaded(false);
-      const dates = Array.from({ length: 7 }, (_, offset) => {
+      const dates = Array.from({ length: BLOCKER_SCHEDULE_DAYS }, (_, offset) => {
         const date = new Date(`${day}T12:00:00Z`);
         date.setUTCDate(date.getUTCDate() + offset);
         return date.toISOString().slice(0, 10);

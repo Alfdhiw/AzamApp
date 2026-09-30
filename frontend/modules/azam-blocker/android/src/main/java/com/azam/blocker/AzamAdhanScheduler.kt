@@ -109,7 +109,7 @@ object AzamAdhanScheduler {
     val zone = if (zoneName in TimeZone.getAvailableIDs()) TimeZone.getTimeZone(zoneName) else TimeZone.getTimeZone("Asia/Jakarta")
     val format = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = zone }
     val origin = Calendar.getInstance(zone)
-    return (0..6).map { offset ->
+    return (0 until BlockerStore.SCHEDULE_WINDOW_DAYS).map { offset ->
       (origin.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, offset) }.let { format.format(it.time) }
     }.toSet()
   }

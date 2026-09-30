@@ -30,7 +30,7 @@ class AzamScheduleWorker(context: Context, params: WorkerParameters) : Worker(co
     val zone = timeZone(config.timezone)
     val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = zone }
     val origin = Calendar.getInstance(zone)
-    val dates = (0..6).map { offset ->
+    val dates = (0 until BlockerStore.SCHEDULE_WINDOW_DAYS).map { offset ->
       val date = (origin.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, offset) }
       dateFormat.format(date.time).toString()
     }
