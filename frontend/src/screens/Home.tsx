@@ -6,21 +6,13 @@ import { useApp } from '@/src/AppContext';
 import { makeStyles, useTheme } from '@/src/theme';
 import { IMG } from '@/src/assets';
 import { PrayerCheckinCard } from '@/src/components/PrayerCheckinCard';
+import { PrayerHeroBackground } from '@/src/components/PrayerHeroBackground';
 import { Badge, Bg, Icon, IconBox, Logo, Paper, Section, Status, T, Tap } from '@/src/components/ui';
 import { Avatar } from '@/src/components/Avatar';
 import { useI18n } from '@/src/i18n';
 import { PulseFlame, SkyLife } from '@/src/components/SkyLife';
 import { StreakNudge } from '@/src/components/StreakNudge';
 import { describeRepeat, showTime, soonest, untilText } from '@/src/alarms';
-
-// Hero sky tint by time of day (kept identical in light/dark: it describes the real sky, not the UI theme).
-const SKY_TINT: Record<'dawn' | 'day' | 'dusk' | 'night', string[] | null> = {
-  dawn: ['rgba(255,196,160,0.38)', 'rgba(90,120,170,0.22)', 'rgba(0,0,0,0)'],
-  day: ['rgba(150,205,245,0.62)', 'rgba(60,140,205,0.30)', 'rgba(0,0,0,0)'],
-  dusk: ['rgba(255,160,100,0.42)', 'rgba(110,70,120,0.26)', 'rgba(0,0,0,0)'],
-  night: null,
-};
-const skyPhase = (hour: number): keyof typeof SKY_TINT => hour >= 4 && hour < 6 ? 'dawn' : hour < 17 ? 'day' : hour < 19 ? 'dusk' : 'night';
 
 export function Home() {
   const { settings, user, go, prayers, tomorrowPrayers, progress, daily, now, setModal, checkin, checking, read, alarms, events } = useApp();
@@ -47,7 +39,7 @@ export function Home() {
   const complete = progress.data?.today || [];
   const salutation = settings.gender === 'wanita' ? t('home.sister') : settings.gender === 'pria' ? t('home.brother') : t('home.friend');
   const hour = Number(timeNow.slice(0, 2)); const greet = hour < 11 ? t('home.morning') : hour < 15 ? t('home.noon') : hour < 18 ? t('home.afternoon') : t('home.night');
-  const phase = skyPhase(hour); const tint = SKY_TINT[phase];
+  const nightSky = !next || next.name === 'Magrib' || next.name === 'Isya';
   const firstName = user.guest ? '' : user.name.split(' ')[0];
   const hijri = prayers.data?.hijri ? `${prayers.data.hijri.day} ${prayers.data.hijri.month.en} ${prayers.data.hijri.year} H` : '';
   const showPhoto = !!settings.home_photo && !!user.photo_path;
@@ -63,10 +55,10 @@ export function Home() {
       <Animated.View entering={FadeInDown.duration(500)} style={s.contentInner}>
         <View style={s.greeting}><View style={{ flex: 1, gap: 2 }}><T size={13} muted numberOfLines={1} testID="home-greet-line">{greet}, {salutation}{firstName ? ` ${firstName}` : ''}</T><T size={26} weight="800" testID="home-greeting" style={s.greetingTitle} numberOfLines={1} adjustsFontSizeToFit>{t('home.salam')} ✨</T></View>
           <Tap testID="home-streak-button" onPress={() => go('progress')} style={s.streak}><LinearGradient colors={[colors.gold, colors.warning]} style={s.streakBg} /><PulseFlame size={18} color={colors.goldInk} /><T weight="800" color={colors.goldInk}>{progress.data?.streak ?? 0}</T><T size={10} weight="600" color={colors.goldInk}>{t('common.days')}</T></Tap></View>
-        <ImageBackground source={IMG.heroBirds} style={s.hero} imageStyle={s.heroImage} testID="next-prayer-card" onLayout={e => setHeroSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
-          {tint && <LinearGradient testID={`hero-sky-${phase}`} colors={tint as any} locations={[0, 0.55, 1]} style={s.heroShade} />}
+        <View style={s.hero} testID="next-prayer-card" onLayout={e => setHeroSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+          <PrayerHeroBackground prayerName={next?.name} />
           <LinearGradient colors={[colors.transparent, colors.overlay, colors.heroShade]} locations={[0, 0.55, 1]} style={s.heroShade} />
-          {heroSize.w > 0 && <SkyLife width={heroSize.w} height={heroSize.h} birds={3} stars={phase === 'night' ? 6 : phase === 'day' ? 0 : 2} />}
+          {heroSize.w > 0 && <SkyLife width={heroSize.w} height={heroSize.h} birds={3} stars={nightSky ? 6 : next?.name === 'Subuh' ? 2 : 0} />}
           <View style={s.heroContent}><View style={s.heroEyebrow}><View style={s.dot} /><T size={10} weight="700" color={colors.heroMuted}>{t('home.nextPrayer')}{isTomorrow ? ` · ${t('home.tomorrow')}` : ''}</T></View>
             {nextQuery.isLoading ? <Status loading /> : nextQuery.error ? <Tap testID="prayer-retry-button" onPress={() => nextQuery.refetch()}><T color={colors.heroInk} size={13}>{t('common.retry')}</T></Tap> : <View style={s.heroRow}>
               <View><T testID="next-prayer-name" size={22} weight="700" color={colors.heroInk}>{next ? prayer(next.name) : ''}</T><T testID="next-prayer-time" size={46} weight="800" color={colors.heroInk} style={s.heroTime}>{next?.time.replace(':', '.')}</T></View>
@@ -74,7 +66,7 @@ export function Home() {
             </View>}
             <View style={s.heroFooter}><Icon name="calendar-clear-outline" size={12} color={colors.heroMuted} /><T size={10} color={colors.heroMuted} numberOfLines={1}>{hijri ? `${hijri} · ` : `${now.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })} · `}{settings.city}</T></View>
           </View>
-        </ImageBackground>
+        </View>
         <View style={s.prayerSection}><View style={s.rowBetween}><T size={15} weight="700">{t('home.today')}</T><T testID="today-prayer-count" size={11} muted>{t('home.doneOf', { n: complete.length })}</T></View>
           <View testID="today-prayer-row" style={[s.prayerRow, { gap: prayerGap }]} onLayout={event => setPrayerRowWidth(event.nativeEvent.layout.width)}>{list.map((p: any) => {
             const done = complete.includes(p.name); const active = !isTomorrow && next?.name === p.name;
