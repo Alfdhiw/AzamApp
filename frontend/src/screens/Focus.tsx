@@ -8,6 +8,7 @@ import { IMG } from '@/src/assets';
 import { Badge, Button, Card, Icon, IconBox, Page, T, Tap } from '@/src/components/ui';
 import { AnimatedCat } from '@/src/components/AnimatedCat';
 import { PrayerSky } from '@/src/components/PrayerSky';
+import { BlockerSkeleton } from '@/src/components/BlockerSkeleton';
 import { APP_CATEGORIES } from '@/src/components/FormSheets';
 import { describeRepeat, showTime, soonest, untilText } from '@/src/alarms';
 import { useI18n } from '@/src/i18n';
@@ -101,6 +102,7 @@ export function Focus() {
     await updateSettings({ blocker_enabled: true });
   };
   const openAlarm = (form?: any) => { if (!pro) { notify(t('pro.needTrial')); go('pro'); return; } setModal(form || { type: 'alarm-form' }); };
+  if (blockerScheduleLoading && !blockerScheduleLoaded && blockerSchedule.length === 0) return <Page title={t('focus.title')} subtitle={t('focus.subtitle')}><BlockerSkeleton /></Page>;
   return <Page title={t('focus.title')} subtitle={t('focus.subtitle')}>
     <ImageBackground source={IMG.instagram} style={s.hero} imageStyle={{ borderRadius: 28 }}>
       <LinearGradient colors={[colors.transparent, colors.overlay, colors.heroShade]} locations={[0, 0.45, 1]} style={s.shade} />

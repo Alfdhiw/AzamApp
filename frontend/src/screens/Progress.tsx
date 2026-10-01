@@ -7,6 +7,7 @@ import { IMG, LEVEL_COPY } from '@/src/assets';
 import { Badge, Button, Card, Icon, Page, Paper, Section, Status, T, Tap } from '@/src/components/ui';
 import { PulseFlame } from '@/src/components/SkyLife';
 import { LevelBadge } from '@/src/components/LevelBadge';
+import { ProgressSkeleton } from '@/src/components/ProgressSkeleton';
 import { dateKeyAddDays, dateKeyMonthParts, daysInMonth, formatDateKey, formatMonthKey, monthKeyAdd, weekdayIndex } from '@/src/utils/dateKeys';
 import { TabSwipeNativeControl } from '@/src/tab-swipe';
 export { LevelBadge };
@@ -45,7 +46,7 @@ export function Progress() {
   const syncTitle = checkinSyncState === 'syncing' ? 'Menyinkronkan...' : checkinSyncState === 'error' ? 'Sinkronisasi tertunda' : pendingCount ? `${pendingCount} perubahan menunggu sinkronisasi` : 'Tersinkron';
   const syncMessage = checkinSyncState === 'error' ? 'Perubahan tetap tersimpan di perangkat dan akan dicoba lagi.' : pendingCount ? 'Catatan salat akan dikirim ketika koneksi tersedia.' : 'Catatan salat terbaru sudah tersimpan di akun.';
   return <Page title="Progres" subtitle="Bukan sempurna, tetapi terus berusaha." right={<Tap testID="progress-share-button" style={s.headerButton} onPress={() => setModal({ type: 'share-progress' })}><Icon name="share-social" size={18} color={colors.onBrandPrimary} /><T size={12} weight="700" color={colors.onBrandPrimary}>Story</T></Tap>}>
-    {progress.isLoading || progress.error ? <Status loading={progress.isLoading} error={progress.error} retry={progress.refetch} /> : <>
+    {progress.error ? <Status error={progress.error} retry={progress.refetch} /> : progress.isLoading && !data ? <ProgressSkeleton showSyncStatus={showSyncStatus} /> : !data ? <Status loading /> : <>
       {showSyncStatus && <Card testID="progress-sync-status" style={s.syncCard}><Icon name={checkinSyncState === 'error' ? 'cloud-offline-outline' : pendingCount ? 'cloud-upload-outline' : 'cloud-done-outline'} size={20} color={checkinSyncState === 'error' ? colors.error : pendingCount ? colors.goldText : colors.success} /><View style={{ flex: 1, gap: 2 }}><T size={12} weight="700">{syncTitle}</T><T size={10} muted>{syncMessage}</T></View>{checkinSyncState === 'error' && <Tap testID="progress-sync-retry" onPress={() => user?.user_id && void syncOffline(user.user_id)} style={s.syncRetry}><T size={10} weight="800" color={colors.brandDeep}>Coba lagi</T></Tap>}</Card>}
       <Card style={s.streakHero}><LinearGradient colors={['#F8E6AD', '#E8B85D', '#C98227']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.heroBg} />
         <View style={{ flex: 1, gap: 6 }}>

@@ -13,6 +13,7 @@ import { api } from '@/src/api';
 import { makeStyles, useTheme } from '@/src/theme';
 import { IMG } from '@/src/assets';
 import { Badge, Button, Card, Icon, Page, Status, T, Tap } from '@/src/components/ui';
+import { QiblaSkeleton } from '@/src/components/QiblaSkeleton';
 import { useI18n } from '@/src/i18n';
 import { screenText } from '@/src/screenText';
 
@@ -152,7 +153,7 @@ export function Qibla() {
   }, [sensor, half, simulated]);
   return <Page title={tx.title} subtitle={tx.subtitle}>
     <Tap testID="qibla-location-button" style={s.location} onPress={() => setModal({ type: 'location' })}><Icon name="location" color={colors.brandTertiary} size={16} /><T size={13} weight="700">{settings.city}</T><Icon name="chevron-down" color={colors.muted} size={15} /></Tap>
-    {query.isLoading || query.error ? <Status loading={query.isLoading} error={query.error} retry={query.refetch} /> : <>
+    {query.isLoading && !query.data ? <QiblaSkeleton size={size} /> : query.error ? <Status error={query.error} retry={query.refetch} /> : <>
       <View style={s.compassWrap}><Badge text={sensor ? tx.deviceCompass : tx.simMode} icon="compass-outline" />
         <GestureDetector gesture={spin}><View testID="qibla-compass" style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
           <Animated.View style={[s.ring, { width: size, height: size, borderRadius: half, borderColor: aligned ? colors.success : colors.border }, ringStyle]} />

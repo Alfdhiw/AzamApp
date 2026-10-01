@@ -7,6 +7,7 @@ import { makeStyles, useTheme } from '@/src/theme';
 import { IMG } from '@/src/assets';
 import { PrayerCheckinCard } from '@/src/components/PrayerCheckinCard';
 import { PrayerHeroBackground } from '@/src/components/PrayerHeroBackground';
+import { HomeSkeleton } from '@/src/components/HomeSkeleton';
 import { Badge, Bg, Icon, IconBox, Logo, Paper, Section, Status, T, Tap } from '@/src/components/ui';
 import { Avatar } from '@/src/components/Avatar';
 import { useI18n } from '@/src/i18n';
@@ -43,6 +44,7 @@ export function Home() {
   const firstName = user.guest ? '' : user.name.split(' ')[0];
   const hijri = prayers.data?.hijri ? `${prayers.data.hijri.day} ${prayers.data.hijri.month.en} ${prayers.data.hijri.year} H` : '';
   const showPhoto = !!settings.home_photo && !!user.photo_path;
+  if (prayers.isLoading && !prayers.data) return <HomeSkeleton />;
   return <Bg>
     <View style={s.header}>
       <Tap testID="home-brand-button" onPress={() => go('settings')} style={s.brand} haptic={false} accessibilityLabel="Azam">
