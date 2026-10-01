@@ -42,12 +42,17 @@ class AzamBlockerModule : Module() {
       })
     }
 
-    AsyncFunction("completeCheckin") { checkinId: String, completed: Boolean ->
+    AsyncFunction("completeCheckin") { checkinId: String, completed: Boolean, returnToTarget: Boolean ->
       val context = requireNotNull(appContext.reactContext)
       BlockerStore.setCompleted(context, checkinId, completed)
       if (completed) AzamAdhanPlaybackService.stop(context)
       AzamAdhanScheduler.reconcile(context)
-      AzamAccessibilityService.instance?.onNativeCheckin(checkinId, completed)
+      AzamAccessibilityService.instance?.onNativeCheckin(checkinId, completed, returnToTarget)
+    }
+
+    AsyncFunction("consumeCheckinToken") { checkinId: String, token: String ->
+      val context = requireNotNull(appContext.reactContext)
+      BlockerStore.consumeCheckinToken(context, checkinId, token)
     }
 
     AsyncFunction("clearConfig") {

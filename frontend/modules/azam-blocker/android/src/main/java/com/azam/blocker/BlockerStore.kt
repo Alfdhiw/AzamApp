@@ -7,6 +7,7 @@ import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
 
 data class BlockerScheduleEntry(
   val id: String,
@@ -29,12 +30,34 @@ data class BlockerConfig(
   val completedCheckins: Set<String>,
 )
 
+internal object BlockerScheduleResolver {
+  fun activeEntry(config: BlockerConfig, nowMillis: Long): BlockerScheduleEntry? {
+    if (!config.enabled || config.blockedPackages.isEmpty() || config.blockedPrayers.isEmpty()) return null
+    val zone = BlockerStore.timeZone(config.timezone)
+    val latestStartedEntry = config.schedule.mapNotNull { entry ->
+      if (!config.blockedPrayers.contains(entry.prayer)) return@mapNotNull null
+      val start = BlockerStore.parseStartMillis(entry, zone, config.reminderMinutes) ?: return@mapNotNull null
+      if (nowMillis >= start) start to entry else null
+    }.maxByOrNull { it.first }?.second
+
+    // Resolve the newest prayer window before checking completion. Filtering
+    // completed entries first resurrects an older missed prayer immediately
+    // after the user checks in for the current one.
+    return latestStartedEntry?.takeUnless { config.completedCheckins.contains(it.id) }
+  }
+
+}
+
 object BlockerStore {
   const val SCHEDULE_WINDOW_DAYS = 14
   private const val PREFS = "azam_blocker"
   private const val CONFIG = "config"
   private const val LAST_ADHAN_ENTRY_ID = "lastAdhanEntryId"
   private const val ACTIVE_ADHAN_ENTRY_ID = "activeAdhanEntryId"
+  private const val PENDING_CHECKIN_ID = "pendingCheckinId"
+  private const val PENDING_CHECKIN_TOKEN = "pendingCheckinToken"
+  private const val PENDING_CHECKIN_AT = "pendingCheckinAt"
+  private const val CHECKIN_TOKEN_TTL_MS = 120_000L
 
   private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -99,6 +122,55 @@ object BlockerStore {
     prefs(context).edit().putString(CONFIG, json.toString()).apply()
   }
 
+  @Synchronized
+  fun issueCheckinToken(context: Context, entryId: String): String? {
+    val config = parse(context)
+    if (!config.enabled || config.completedCheckins.contains(entryId)) return null
+    if (BlockerScheduleResolver.activeEntry(config, System.currentTimeMillis())?.id != entryId) return null
+
+    val token = UUID.randomUUID().toString().replace("-", "") + UUID.randomUUID().toString().replace("-", "")
+    val saved = prefs(context).edit()
+      .putString(PENDING_CHECKIN_ID, entryId)
+      .putString(PENDING_CHECKIN_TOKEN, token)
+      .putLong(PENDING_CHECKIN_AT, System.currentTimeMillis())
+      .commit()
+    return token.takeIf { saved }
+  }
+
+  @Synchronized
+  fun consumeCheckinToken(context: Context, entryId: String, token: String): Boolean {
+    val preferences = prefs(context)
+    val storedId = preferences.getString(PENDING_CHECKIN_ID, null)
+    val storedToken = preferences.getString(PENDING_CHECKIN_TOKEN, null)
+    val issuedAt = preferences.getLong(PENDING_CHECKIN_AT, 0L)
+    if (storedId != entryId || storedToken.isNullOrBlank() || storedToken != token) return false
+
+    // A matching token is one-use even if it expired or its schedule was
+    // disabled while Azam was opening.
+    preferences.edit()
+      .remove(PENDING_CHECKIN_ID)
+      .remove(PENDING_CHECKIN_TOKEN)
+      .remove(PENDING_CHECKIN_AT)
+      .commit()
+
+    val age = System.currentTimeMillis() - issuedAt
+    if (age !in 0..CHECKIN_TOKEN_TTL_MS) return false
+    val config = parse(context)
+    return config.enabled && !config.completedCheckins.contains(entryId) &&
+      BlockerScheduleResolver.activeEntry(config, System.currentTimeMillis())?.id == entryId
+  }
+
+  @Synchronized
+  fun revokeCheckinToken(context: Context, token: String) {
+    val preferences = prefs(context)
+    if (preferences.getString(PENDING_CHECKIN_TOKEN, null) != token) return
+    preferences.edit()
+      .remove(PENDING_CHECKIN_ID)
+      .remove(PENDING_CHECKIN_TOKEN)
+      .remove(PENDING_CHECKIN_AT)
+      .commit()
+  }
+
   fun findScheduleEntry(context: Context, entryId: String): BlockerScheduleEntry? =
     parse(context).schedule.firstOrNull { it.id == entryId }
 
@@ -127,17 +199,7 @@ object BlockerStore {
   }
 
   fun activeEntry(context: Context, nowMillis: Long = System.currentTimeMillis()): BlockerScheduleEntry? {
-    val config = parse(context)
-    if (!config.enabled || config.blockedPackages.isEmpty() || config.blockedPrayers.isEmpty()) return null
-    val zone = timeZone(config.timezone)
-    return config.schedule.mapNotNull { entry ->
-      if (!config.blockedPrayers.contains(entry.prayer) || config.completedCheckins.contains(entry.id)) return@mapNotNull null
-      val start = parseStartMillis(entry, zone, config.reminderMinutes) ?: return@mapNotNull null
-      if (nowMillis >= start) start to entry else null
-    // The schedule cache contains several days. Pick the latest active entry
-    // so an unfinished prayer from a previous day cannot keep the blocker
-    // attached to an old schedule entry.
-    }.maxByOrNull { it.first }?.second
+    return BlockerScheduleResolver.activeEntry(parse(context), nowMillis)
   }
 
   fun prayerMillis(context: Context, entry: BlockerScheduleEntry): Long? {
@@ -145,12 +207,12 @@ object BlockerStore {
     return parseTimeMillis(entry, timeZone(config.timezone), 0L)
   }
 
-  private fun timeZone(value: String): TimeZone {
+  internal fun timeZone(value: String): TimeZone {
     val zone = value.trim()
     return if (zone in TimeZone.getAvailableIDs()) TimeZone.getTimeZone(zone) else TimeZone.getTimeZone("Asia/Jakarta")
   }
 
-  private fun parseStartMillis(entry: BlockerScheduleEntry, zone: TimeZone, reminderMinutes: Long): Long? =
+  internal fun parseStartMillis(entry: BlockerScheduleEntry, zone: TimeZone, reminderMinutes: Long): Long? =
     parseTimeMillis(entry, zone, reminderMinutes)
 
   private fun parseTimeMillis(entry: BlockerScheduleEntry, zone: TimeZone, offsetMinutes: Long): Long? {

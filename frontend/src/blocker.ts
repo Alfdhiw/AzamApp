@@ -36,6 +36,11 @@ export function checkinId(date: string, prayer: string) {
   return `${date}:${prayer}`;
 }
 
+export async function consumeNativeCheckinToken(date: string, prayer: string, token: string) {
+  if (!isNativeBlockerModuleAvailable()) return false;
+  return blocker.consumeCheckinToken(checkinId(date, prayer), token);
+}
+
 export function blockedPackagesForSettings(settings: any): string[] {
   const names = Array.isArray(settings?.blocked_apps) ? settings.blocked_apps : [];
   const known = names.flatMap((name: string) => packageCandidates(name));

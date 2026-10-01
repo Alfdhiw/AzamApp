@@ -10,10 +10,13 @@ the sideload variant that excludes the service. Use a physical Android device.
 3. Leave it visible for 30 seconds. Touch the empty area around the card: the
    underlying application must not receive touches or appear through it.
 4. Hold confirmation for 2 seconds, then release. Progress must reset.
-5. Hold for all 5 seconds. Progress must not restart due to accessibility events;
-   Azam must open for check-in without immediately recreating the overlay.
-6. Complete check-in. Return to the target and confirm blocking is removed.
-7. Return to the target without completing check-in. It must be blocked again.
+5. Hold for all 5 seconds. Progress must not restart due to accessibility events.
+   Azam should record that prayer locally and reopen the target without showing
+   a second in-app PrayerLock screen.
+6. Confirm the check-in appears in Progress and syncs when online. Repeat offline
+   and confirm the local check-in still opens the target.
+7. Open Azam from its launcher without completing the hold, then return to the
+   target. It must still be blocked until the hold is completed.
 
 ## Navigation and lifecycle
 

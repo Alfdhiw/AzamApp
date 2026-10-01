@@ -103,9 +103,9 @@ class AzamAccessibilityService : AccessibilityService() {
     super.onDestroy()
   }
 
-  fun onNativeCheckin(checkinId: String, completed: Boolean) {
+  fun onNativeCheckin(checkinId: String, completed: Boolean, returnToTarget: Boolean) {
     if (Looper.myLooper() != Looper.getMainLooper()) {
-      mainHandler.post { onNativeCheckin(checkinId, completed) }
+      mainHandler.post { onNativeCheckin(checkinId, completed, returnToTarget) }
       return
     }
     if (!completed) {
@@ -113,7 +113,7 @@ class AzamAccessibilityService : AccessibilityService() {
       return
     }
     clearOverlay()
-    val target = previousPackage
+    val target = if (returnToTarget) previousPackage else null
     previousPackage = null
     activeTargetPackage = null
     if (target != null && target != packageName()) {
@@ -330,10 +330,15 @@ class AzamAccessibilityService : AccessibilityService() {
   }
 
   private fun openAzam(entry: BlockerScheduleEntry, targetPackage: String) {
+    val checkinToken = BlockerStore.issueCheckinToken(this, entry.id) ?: run {
+      overlayStatusText?.text = "Tidak dapat membuka check-in. Coba tahan kembali."
+      return
+    }
     val uri = Uri.Builder().scheme("azam").authority("blocker").path("/")
       .appendQueryParameter("date", entry.date)
       .appendQueryParameter("prayer", entry.prayer)
       .appendQueryParameter("targetPackage", targetPackage)
+      .appendQueryParameter("token", checkinToken)
       .build()
     val intent = Intent(Intent.ACTION_VIEW, uri).apply {
       setPackage(packageName())
@@ -347,6 +352,7 @@ class AzamAccessibilityService : AccessibilityService() {
       mainHandler.postDelayed(finishHandoff, 1_500L)
       clearOverlay()
     }.onFailure {
+      BlockerStore.revokeCheckinToken(this, checkinToken)
       cancelHold?.invoke()
       clearOverlay()
       showOverlay(entry, targetPackage)

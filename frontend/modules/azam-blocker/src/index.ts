@@ -38,7 +38,8 @@ type NativeBlocker = {
   configure(config: BlockerConfig): Promise<void>;
   getStatus(): Promise<{ supported: boolean; enabled: boolean; serviceEnabled: boolean }>;
   openAccessibilitySettings(): Promise<void>;
-  completeCheckin(checkinId: string, completed: boolean): Promise<void>;
+  completeCheckin(checkinId: string, completed: boolean, returnToTarget: boolean): Promise<void>;
+  consumeCheckinToken(checkinId: string, token: string): Promise<boolean>;
   clearConfig(): Promise<void>;
   previewAdhan(): Promise<void>;
   stopAdhanPreview(): Promise<void>;
@@ -81,8 +82,11 @@ export const blocker = {
   async openAccessibilitySettings() {
     await nativeModule()?.openAccessibilitySettings();
   },
-  async completeCheckin(checkinId: string, completed: boolean) {
-    await nativeModule()?.completeCheckin(checkinId, completed);
+  async completeCheckin(checkinId: string, completed: boolean, returnToTarget = false) {
+    await nativeModule()?.completeCheckin(checkinId, completed, returnToTarget);
+  },
+  async consumeCheckinToken(checkinId: string, token: string) {
+    return (await nativeModule()?.consumeCheckinToken(checkinId, token)) === true;
   },
   async clearConfig() {
     await nativeModule()?.clearConfig();

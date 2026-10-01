@@ -485,10 +485,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     })();
   }, [user, settings?.onboarded]);
   const [checking, setChecking] = useState(false);
-  const checkin = async (name: string, date = day) => {
-    if (checking) return;
+  const checkin = async (name: string, date = day, options?: { completed?: boolean; showSuccess?: boolean; returnToTarget?: boolean }) => {
+    if (checking) return false;
     setChecking(true);
-    const completed = !(date === day ? progress.data?.today : progress.data?.calendar?.[date])?.includes(name);
+    const alreadyCompleted = (date === day ? progress.data?.today : progress.data?.calendar?.[date])?.includes(name) ?? false;
+    const completed = options?.completed ?? !alreadyCompleted;
     try {
       if (!user?.user_id) throw new Error('Sesi pengguna belum tersedia.');
       const basePrayers = (date === day ? progress.data?.today : progress.data?.calendar?.[date]) || [];
@@ -499,12 +500,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await cacheProgressSummary(user.user_id, nextProgress);
       setPendingCheckins(await readPendingCheckins(user.user_id));
       setCheckinSyncState('pending');
-      if (isNativeBlocker) void nativeBlocker.completeCheckin(checkinId(date, name), completed).catch(() => {});
+      if (isNativeBlocker) await nativeBlocker.completeCheckin(checkinId(date, name), completed, options?.returnToTarget === true).catch(() => {});
       // Do not await the network here: tapping remains instant while offline.
       void syncOffline(user.user_id).catch(() => {});
-      if (completed) setModal({ type: 'success', prayer: name });
+      if (completed) { if (options?.showSuccess !== false) setModal({ type: 'success', prayer: name }); }
       else notify('Catatan salat dibatalkan.');
-    } catch (e: any) { notify(e.message); } finally { setChecking(false); }
+      return true;
+    } catch (e: any) { notify(e.message); return false; } finally { setChecking(false); }
   };
   const go = useCallback((next: ScreenName) => {
     if (next === screen) return;

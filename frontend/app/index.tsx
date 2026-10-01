@@ -42,7 +42,6 @@ const TABS: { key: ScreenName; label: 'tab.home' | 'tab.qibla' | 'tab.focus' | '
 export default function Index() {
   const { user, loading, settings, screen, go, goBack, routeStack, modal, setModal, introDone, showIntro } = useApp(); const { colors, scheme } = useTheme(); const s = useStyles(); const { t } = useI18n();
   const { width: windowWidth } = useWindowDimensions();
-  const pendingBlocker = useRef<any>(null);
   const checkedPowerGuide = useRef(false);
   useEffect(() => {
     if (Platform.OS === 'web') return;
@@ -53,26 +52,6 @@ export default function Index() {
     });
     return () => subscription.remove();
   }, [goBack, modal, routeStack.length, setModal]);
-  useEffect(() => {
-    if (Platform.OS === 'web') return;
-    const openBlocker = (url?: string) => {
-      if (!url) return;
-      const parsed = Linking.parse(url);
-      const hostname = String((parsed as any).hostname || '');
-      if (parsed.path !== 'blocker' && hostname !== 'blocker' && !url.startsWith('azam://blocker')) return;
-      const query = parsed.queryParams || {};
-      const payload = { type: 'blocker', nativeBlocker: true, date: String(query.date || ''), prayer: String(query.prayer || 'Magrib'), targetPackage: String(query.targetPackage || '') };
-      if (!payload.date) return;
-      if (!user || !settings) { pendingBlocker.current = payload; return; }
-      setModal(payload);
-    };
-    const subscription = Linking.addEventListener('url', event => openBlocker(event.url));
-    void Linking.getInitialURL().then(url => openBlocker(url || undefined)).catch(() => {});
-    return () => subscription.remove();
-  }, [setModal, user, settings]);
-  useEffect(() => {
-    if (pendingBlocker.current && user && settings) { const payload = pendingBlocker.current; pendingBlocker.current = null; setModal(payload); }
-  }, [setModal, user, settings]);
   const tabScreen = TABS.some(tab => tab.key === screen);
   const screens: Record<ScreenName, React.ReactNode> = { home: <Home />, quran: <Quran />, focus: <Focus />, progress: <Progress />, reader: <Reader />, qibla: <Qibla />, achievements: <Achievements />, settings: <Settings />, pro: <Pro />, hajj: <Hajj />, alarms: <Alarms />, sunnah: <SunnahScreen /> };
   const needsIntro = showIntro || (!user && introDone === false) || (!!user && settings && !settings.onboarded);
