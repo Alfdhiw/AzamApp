@@ -6,12 +6,18 @@ node_modules/
 .parcel-cache/
 dist/
 build/
-android/
-ios/
+# Generated app projects must be recreated by EAS Prebuild on its own OS.
+/android
+/ios
 !modules/azam-blocker/android/
 !modules/azam-blocker/android/**
 !modules/azam-billing/android/
 !modules/azam-billing/android/**
+
+# Keep native source, but do not upload module build caches.
+/modules/**/android/build
+/modules/**/android/.gradle
+/modules/**/android/.kotlin
 
 # Billing private keys and local API-check artifacts must never enter an APK.
 .cache/

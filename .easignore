@@ -1,5 +1,12 @@
-# EAS is sometimes invoked from the workspace root. Keep backend-only
-# development artifacts out of the Android build archive in that case.
+# EAS copies the Git repository root, even when invoked from frontend.
+# The backend is deployed separately and must not be traversed for Android builds.
+/backend
+/.venv
+/venv
+/.pytest_cache
+**/__pycache__
+
+# Defense in depth for backend development artifacts.
 backend/.pytest_cache/
 backend/**/.pytest_cache/
 backend/__pycache__/
@@ -9,7 +16,7 @@ backend/**/*.py[cod]
 backend/.env
 backend/.env.*
 !backend/.env.example
-.cache/
+.cache
 **/secrets/
 *.pem
 
@@ -20,6 +27,17 @@ frontend/.expo-shared/
 frontend/.metro-cache/
 frontend/dist/
 frontend/build/
+
+# EAS archives the Git repository root, including ignored local files.
+# Regenerate the app native projects on the Linux builder so Windows Gradle
+# autolinking paths and stale version codes cannot enter the cloud build.
+/frontend/android
+/frontend/ios
+
+# Local Expo modules are source code; exclude only their generated build state.
+frontend/modules/**/android/build
+frontend/modules/**/android/.gradle
+frontend/modules/**/android/.kotlin
 
 # Local environment and signing files
 frontend/.env
