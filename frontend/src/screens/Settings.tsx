@@ -9,7 +9,10 @@ import { IMG } from '@/src/assets';
 import { PRO_AMBIENTS } from '@/src/ambient';
 import { api, uploadPhoto } from '@/src/api';
 import { LANGUAGES, useI18n } from '@/src/i18n';
-import { startTrialPatch, trialInfo } from '@/src/pro';
+import { hasPro, trialInfo } from '@/src/pro';
+import { selectBillingOffer } from '@/src/billing';
+import { billingText } from '@/src/billingText';
+import type { BillingPlan } from '../../modules/azam-billing/src';
 import { Avatar } from '@/src/components/Avatar';
 import { pauseAdhanPreview, playAdhanPreview, resumeAdhanPreview, stopAdhan, useAdhanPreviewState, type AdhanPreviewState } from '@/src/components/AdhanPlayer';
 import { blocker, getNativeAlarmTimingStatus, isNativeBlockerModuleAvailable, isSystemBlockerIncluded } from '@/src/blocker';
@@ -66,7 +69,7 @@ export function Settings() {
   const gender = settings.gender === 'wanita' ? t('settings.female') : settings.gender === 'pria' ? t('settings.male') : t('settings.unset');
   const language = LANGUAGES.find(l => l.key === settings.language) || LANGUAGES[0];
   const switchTrack = { false: colors.solidStrong, true: colors.brandPrimary };
-  const trial = trialInfo(settings); const pro = !!settings.pro_preview;
+  const trial = trialInfo(settings); const pro = hasPro(settings);
   const requireGoogle = () => setModal({ type: 'link-google', title: t('auth.linkGoogleTitle'), reason: 'profile' });
   const nativeModuleAvailable = Platform.OS === 'android' && isNativeBlockerModuleAvailable();
   const nativeWidgetAvailable = isNativeWidgetAvailable();
@@ -152,7 +155,7 @@ export function Settings() {
   };
   return <Page title={t('settings.title')} subtitle={t('settings.subtitle')}>
     {user.guest && <Card style={s.groupCard}><SettingRow testID="settings-link-google-button" icon="logo-google" title={t('settings.linkGoogle')} value={t('settings.linkGoogleSub')} onPress={() => setModal({ type: 'link-google', title: t('auth.linkGoogleTitle') })} /></Card>}
-    <Card style={s.profile} testID="settings-profile-card"><ProfilePhoto /><View style={{ flex: 1, gap: 2 }}><T size={18} weight="800" testID="settings-user-name">{user.name}</T><T size={11} muted>{user.guest ? t('settings.guest') : user.email}</T><Tap testID="settings-edit-name-button" onPress={user.guest ? requireGoogle : () => setModal({ type: 'profile' })} style={s.editName}><Icon name={user.guest ? 'lock-closed-outline' : 'pencil'} size={12} color={colors.onBrandSecondary} /><T size={11} weight="700" color={colors.onBrandSecondary}>{t('settings.editName')}</T></Tap></View><Badge text={pro ? `PRO · ${trial.daysLeft} ${t('common.days').toUpperCase()}` : 'SAHABAT'} gold={pro} /></Card>
+    <Card style={s.profile} testID="settings-profile-card"><ProfilePhoto /><View style={{ flex: 1, gap: 2 }}><T size={18} weight="800" testID="settings-user-name">{user.name}</T><T size={11} muted>{user.guest ? t('settings.guest') : user.email}</T><Tap testID="settings-edit-name-button" onPress={user.guest ? requireGoogle : () => setModal({ type: 'profile' })} style={s.editName}><Icon name={user.guest ? 'lock-closed-outline' : 'pencil'} size={12} color={colors.onBrandSecondary} /><T size={11} weight="700" color={colors.onBrandSecondary}>{t('settings.editName')}</T></Tap></View><Badge text={pro ? trial.active ? `PRO · ${trial.daysLeft} ${t('common.days').toUpperCase()}` : 'PRO' : 'SAHABAT'} gold={pro} /></Card>
     <Tap testID="settings-pro-button" style={s.proBanner} onPress={() => go('pro')}><ImageBackground source={IMG.heroBirds} style={s.proBg} imageStyle={{ borderRadius: 26 }}><LinearGradient colors={[colors.heroShade, colors.transparent]} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={s.proShade} /><View style={{ flex: 1, gap: 8, padding: 20, maxWidth: '72%' }}><Badge text="AZAM PRO" gold icon="sparkles" light /><T size={19} weight="800" color={colors.heroInk}>{t('settings.proBanner')}</T><T size={11} color={colors.goldText}>{t('settings.proLink')}</T></View></ImageBackground></Tap>
     <View style={s.group}><Section title={t('settings.worship')} /><Card style={s.groupCard}>
       <SettingRow testID="settings-location-button" icon="location-outline" title={t('settings.location')} value={`${settings.city} · Kemenag RI`} onPress={() => setModal({ type: 'location' })} />
@@ -177,15 +180,15 @@ export function Settings() {
     <View style={s.group}><Section title={t('settings.display')} /><Card style={s.groupCard}>
       <View style={s.settingRow}><IconBox name="person-circle-outline" size={40} icon={19} /><View style={{ flex: 1 }}><T size={13} weight="600">{t('settings.homePhoto')}</T><T size={10} muted>{!user.photo_path ? t('settings.homePhotoNeed') : settings.home_photo ? t('settings.homePhotoOn') : t('settings.homePhotoOff')}</T></View><Switch testID="settings-home-photo-switch" value={!!settings.home_photo && !!user.photo_path} disabled={!user.photo_path} onValueChange={(v) => updateSettings({ home_photo: v })} trackColor={switchTrack} thumbColor={colors.white} ios_backgroundColor={colors.solidStrong} /></View>
       <SettingRow testID="settings-language-button" icon="language-outline" title={t('settings.language')} value={`${language.native} · ${language.label}`} onPress={() => setModal({ type: 'language' })}><View style={s.langPill}><T size={10} weight="800" color={colors.onBrandSecondary}>{language.flag}</T></View></SettingRow>
-      <View style={s.settingRow}><IconBox name="moon-outline" size={40} icon={19} bg={pro ? undefined : colors.goldSoft} color={pro ? undefined : colors.goldText} /><View style={{ flex: 1 }}><T size={13} weight="600">{t('settings.dark')}</T><T size={10} muted>{t('settings.darkSub')}</T></View><Switch testID="settings-dark-theme-switch" value={settings.dark} onValueChange={toggleDark} trackColor={switchTrack} thumbColor={colors.white} ios_backgroundColor={colors.solidStrong} /></View>
+      <View style={s.settingRow}><IconBox name="moon-outline" size={40} icon={19} bg={pro ? undefined : colors.goldSoft} color={pro ? undefined : colors.goldText} /><View style={{ flex: 1 }}><T size={13} weight="600">{t('settings.dark')}</T><T size={10} muted>{t('settings.darkSub')}</T></View><Switch testID="settings-dark-theme-switch" value={pro && !!settings.dark} onValueChange={toggleDark} trackColor={switchTrack} thumbColor={colors.white} ios_backgroundColor={colors.solidStrong} /></View>
       <SettingRow testID="settings-ambient-button" icon="rainy-outline" title={t('settings.ambient')} value={t('settings.ambientValue', { r: Math.round(settings.rain_volume * 100), c: Math.round(settings.cat_volume * 100) })} onPress={() => setModal({ type: 'ambient' })} />
       <SettingRow testID="settings-widget-button" icon="grid-outline" title={t('settings.widget')} value={nativeWidgetAvailable ? t('settings.widgetNative') : t('settings.widgetPreview')} onPress={() => setModal({ type: 'widget-preview' })} />
       <SettingRow testID="settings-ads-button" icon="megaphone-outline" title={t('settings.ads')} value={t('settings.adsSub')} onPress={() => setModal({ type: 'info', title: 'Ruang iklan', message: 'Versi ini belum menampilkan iklan dan belum terhubung ke jaringan iklan. Opsi bebas iklan direncanakan untuk Azam Pro.' })} />
     </Card></View>
     <View style={s.group}><Section title={t('settings.about')} /><Card style={s.groupCard}>
       <SettingRow testID="settings-guide-button" icon="play-circle-outline" title={t('settings.guide')} onPress={() => setShowIntro(true)} />
-      <SettingRow testID="settings-privacy-button" icon="shield-checkmark-outline" title={t('settings.privacy')} onPress={() => setModal({ type: 'info', title: 'Privasi & sumber data', message: 'Azam menyimpan pengaturan, foto profil, dan catatan salat pada server untuk sesi Anda. Foto profil disimpan di penyimpanan terkelola dan hanya dapat dilihat oleh akun Anda. Koordinat dikirim ke AlAdhan untuk perhitungan jadwal; lokasi tidak dilacak di latar belakang. Al-Qur’an dan terjemahan Indonesia berasal dari EQuran.id. Login Google menggunakan Firebase dan session aplikasi dikelola oleh backend Azam. Tidak ada rekaman suara yang dikirim pada versi ini.\n\nSuara azan: “Adhan wiki” dari Wikimedia Commons, lisensi CC BY-SA 3.0. Kalender Hijriah: perhitungan Umm al-Qura.' })} />
-      <SettingRow testID="settings-version-button" icon="information-circle-outline" title={t('settings.version')} value={t('settings.versionSub')} onPress={() => setModal({ type: 'info', title: 'Tentang versi ini', message: 'Fitur yang tersedia: jadwal salat, suara azan, Al-Qur’an, kiblat, progress, alarm, suasana tenang, mode malam, foto profil, bahasa, widget native pada APK, dan pemblokir sistem Android dengan Accessibility Service. Pembayaran Pro, suara premium tambahan, iklan, dan penghitung rakaat otomatis belum tersedia. Di web dan Expo Go, widget serta pemblokir tetap berupa preview/demonstrasi.' })} />
+      <SettingRow testID="settings-privacy-button" icon="shield-checkmark-outline" title={t('settings.privacy')} onPress={() => setModal({ type: 'info', title: 'Privasi & sumber data', message: 'Azam menyimpan pengaturan, foto profil, dan catatan salat pada server untuk sesi Anda. Foto profil disimpan di penyimpanan terkelola dan hanya dapat dilihat oleh akun Anda. Koordinat dikirim ke AlAdhan untuk perhitungan jadwal; lokasi tidak dilacak di latar belakang. Al-Qur’an dan terjemahan Indonesia berasal dari EQuran.id. Login Google menggunakan Firebase dan session aplikasi dikelola oleh backend Azam. Rekaman suara custom hanya tersimpan di perangkat.\n\nPembayaran Pro diproses Google Play. Azam menyimpan identitas transaksi terenkripsi dan status langganan untuk verifikasi akses, bukan data kartu atau metode pembayaran. Langganan diperpanjang otomatis; kelola atau batalkan melalui Google Play.\n\nSuara azan: “Adhan wiki” dari Wikimedia Commons, lisensi CC BY-SA 3.0. Kalender Hijriah: perhitungan Umm al-Qura.' })} />
+      <SettingRow testID="settings-version-button" icon="information-circle-outline" title={t('settings.version')} value={t('settings.versionSub')} onPress={() => setModal({ type: 'info', title: 'Tentang versi ini', message: 'Fitur yang tersedia: jadwal salat, suara azan, Al-Qur’an, kiblat, progress, alarm, suasana tenang, mode malam, foto profil, bahasa, widget native pada APK, dan pemblokir sistem Android dengan Accessibility Service. Pembelian Pro melalui Google Play hanya tersedia di Android native setelah layanan pembayaran diaktifkan. Suara premium tambahan, iklan, dan penghitung rakaat otomatis belum tersedia. Di web dan Expo Go, widget serta pemblokir tetap berupa preview/demonstrasi.' })} />
     </Card></View>
     <Button testID="settings-logout-button" title={t('settings.logout')} variant="secondary" icon="log-out-outline" onPress={() => setModal({ type: 'logout' })} />
     <T style={{ textAlign: 'center' }} size={10} muted>{t('settings.footer')}</T>
@@ -193,39 +196,77 @@ export function Settings() {
 }
 
 export function Pro() {
-  const { settings, updateSettings, setModal, go, notify } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { t } = useI18n();
-  const trial = trialInfo(settings); const pro = !!settings.pro_preview;
-  const startTrial = async () => { if (await updateSettings(startTrialPatch())) notify(t('pro.trialStarted')); };
+  const { user, settings, proAccess, proAccessLoaded, billing, refreshProStatus, updateSettings, setModal, go, notify } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { t, lang, locale } = useI18n();
+  const tx = billingText(lang);
+  const trial = trialInfo(settings); const pro = hasPro(settings);
+  const [plan, setPlan] = useState<BillingPlan>('annual');
+  const [productsLoading, setProductsLoading] = useState(false);
+  const [productsError, setProductsError] = useState('');
+  const loadOffers = billing.loadOffers;
+  useEffect(() => {
+    if (!billing.supported || !proAccess.billing_enabled) return;
+    let disposed = false;
+    void Promise.resolve().then(() => { if (!disposed) setProductsLoading(true); });
+    loadOffers().then(() => { if (!disposed) setProductsError(''); }).catch((error: any) => { if (!disposed) setProductsError(error.message); })
+      .finally(() => { if (!disposed) setProductsLoading(false); });
+    return () => { disposed = true; };
+  }, [billing.supported, loadOffers, proAccess.billing_enabled]);
+  const offer = selectBillingOffer(billing.offers, plan, !!proAccess.trial_eligible);
+  const pending = ['checkout', 'pending', 'verifying', 'retry'].includes(billing.state);
+  const purchase = async () => {
+    if (user.guest) { setModal({ type: 'link-google', title: tx.login, reason: 'pro' }); return; }
+    try { await billing.buy(plan); } catch (error: any) { notify(error.message); }
+  };
+  const expires = proAccess.expires_at ? new Date(proAccess.expires_at).toLocaleDateString(locale, { day: 'numeric', month: 'long', year: 'numeric' }) : '';
   const shimmer = useSharedValue(0);
   useEffect(() => { shimmer.value = withRepeat(withTiming(1, { duration: 2600, easing: Easing.inOut(Easing.sin) }), -1, true); }, [shimmer]);
   const glow = useAnimatedStyle(() => ({ opacity: 0.35 + shimmer.value * 0.45, transform: [{ translateX: -120 + shimmer.value * 240 }] }));
-  // Lead with the broadly-wanted features; Hajj & Umrah sits later so newcomers do not assume Pro is pilgrimage-only.
+  // Only working Pro benefits are sold; future concepts remain explicitly marked.
   const features = [
     { icon: 'moon', title: t('pro.f.sunnah'), text: t('pro.f.sunnahText'), badge: t('pro.f.sunnahBadge'), action: () => go('sunnah'), available: true, image: IMG.heroBirds },
-    { icon: 'contrast', title: t('pro.f.dark'), text: t('pro.f.darkText'), badge: settings.dark ? t('pro.f.darkOn') : t('pro.f.darkTry'), action: () => pro ? updateSettings({ dark: !settings.dark }) : notify(t('pro.needTrial')), available: true },
+    { icon: 'contrast', title: t('pro.f.dark'), text: t('pro.f.darkText'), badge: pro && settings.dark ? t('pro.f.darkOn') : t('pro.f.darkTry'), action: () => pro ? updateSettings({ dark: !settings.dark }) : notify(t('pro.needTrial')), available: true },
     { icon: 'alarm', title: t('settings.alarm'), text: t('home.alarmHint'), badge: pro ? t('common.active') : t('common.pro'), action: () => go('alarms'), available: true },
     { icon: 'musical-notes', title: t('pro.f.sound'), text: `${PRO_AMBIENTS.map(a => a.label).join(' · ')}`, badge: t('common.soon'), action: () => setModal({ type: 'ambient' }), available: false, image: IMG.rain },
-    { icon: 'shield-checkmark', title: t('pro.f.verse'), text: t('pro.f.verseText'), badge: t('pro.f.demo'), action: () => setModal({ type: 'blocker', pro: true, prayer: 'Magrib' }), available: true },
-    { icon: 'grid', title: t('pro.f.widget'), text: t('pro.f.widgetText'), badge: t('pro.f.widgetBadge'), action: () => setModal({ type: 'widget-preview' }), available: true },
-    { icon: 'navigate-circle', title: t('pro.f.hajj'), text: t('pro.f.hajjText'), badge: t('pro.f.hajjBadge'), action: () => go('hajj'), available: true, image: IMG.hajj },
+    { icon: 'cloud-download', title: tx.download, text: tx.downloadText, badge: t('common.pro'), action: () => go('quran'), available: true },
     { icon: 'radio', title: t('pro.f.rakaat'), text: t('pro.f.rakaatText'), badge: t('pro.f.concept'), action: () => setModal({ type: 'rakaat-preview' }), available: false },
   ];
-  const compare = [[t('pro.c.basic'), true, true], [t('pro.c.ambient'), true, true], [t('pro.c.sunnah'), false, true], [t('settings.alarm'), false, true], [t('pro.c.dark'), false, true], [t('pro.c.sound'), false, true], [t('pro.c.verse'), false, true], [t('pro.c.hajj'), false, true], [t('pro.c.ads'), false, true]];
+  const compare = [[t('pro.c.basic'), true, true], [t('pro.c.ambient'), true, true], [t('pro.c.sunnah'), false, true], [t('settings.alarm'), false, true], [t('pro.c.dark'), false, true], [tx.download, false, true]];
   return <Page title={t('pro.title')} subtitle={t('pro.subtitle')}>
     <ImageBackground source={IMG.heroBirds} style={s.proHero} imageStyle={{ borderRadius: 28 }} testID="pro-hero"><LinearGradient colors={[colors.transparent, colors.overlay, colors.heroShade]} style={s.proShade} />
       <Animated.View pointerEvents="none" style={[s.shimmer, glow]}><LinearGradient colors={[colors.transparent, colors.goldSoft, colors.transparent]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ flex: 1 }} /></Animated.View>
-      <View style={{ padding: 20, gap: 8 }}><Badge text={pro ? t('pro.trialBadge', { n: trial.daysLeft }) : t('pro.heroBadge')} gold icon="sparkles" light /><T size={30} weight="800" color={colors.heroInk} style={{ letterSpacing: -1, lineHeight: 36 }}>{t('pro.heroTitle')}</T><T size={12} color={colors.heroMuted}>{t('pro.heroText')}</T></View></ImageBackground>
-    <View style={s.planRow}>{[[t('pro.monthly'), t('pro.monthlySub'), 'pro-plan-monthly'], [t('pro.yearly'), t('pro.yearlySub'), 'pro-plan-yearly']].map(([name, text, id], i) => <Tap key={String(id)} testID={String(id)} onPress={() => notify(t('pro.paymentSoon'))} style={[s.plan, i === 1 && s.planBest]}>{i === 1 && <View style={s.bestTag}><T size={9} weight="800" color={colors.goldInk}>{t('pro.best')}</T></View>}<T size={11} weight="700" color={colors.goldText}>{name}</T><T size={22} weight="800">{t('pro.soonPrice')}</T><T size={10} muted>{text}</T></Tap>)}</View>
-    {pro ? <Card style={s.trialCard} testID="pro-trial-active"><IconBox name="sparkles" size={44} icon={20} bg={colors.gold} color={colors.goldInk} /><View style={{ flex: 1 }}><T size={14} weight="800">{t('pro.trialActive', { n: trial.daysLeft })}</T><T size={11} muted>{t('pro.trialNote')}</T></View></Card>
-      : trial.expired ? <Card style={s.trialCard} testID="pro-trial-ended"><IconBox name="time-outline" size={44} icon={20} /><View style={{ flex: 1 }}><T size={14} weight="800">{t('pro.trialEnded')}</T><T size={11} muted>{t('pro.paymentSoon')}</T></View></Card>
-        : <View style={{ gap: 8 }}><Button testID="pro-trial-button" title={t('pro.trialStart')} icon="sparkles" variant="gold" onPress={startTrial} /><T size={11} muted style={{ textAlign: 'center' }}>{t('pro.trialNote')}</T></View>}
+      <View style={{ padding: 20, gap: 8 }}><Badge text={pro ? trial.active ? t('pro.trialBadge', { n: trial.daysLeft }) : tx.active : t('pro.heroBadge')} gold icon="sparkles" light /><T size={30} weight="800" color={colors.heroInk} style={{ letterSpacing: -1, lineHeight: 36 }}>{t('pro.heroTitle')}</T><T size={12} color={colors.heroMuted}>{t('pro.heroText')}</T></View></ImageBackground>
+    <View style={s.planRow}>{(['monthly', 'annual'] as const).map(value => {
+      const details = selectBillingOffer(billing.offers, value, !!proAccess.trial_eligible);
+      return <Tap key={value} testID={`pro-plan-${value === 'annual' ? 'yearly' : 'monthly'}`} onPress={() => setPlan(value)} disabled={pending} accessibilityRole="radio" accessibilityState={{ selected: plan === value }} style={[s.plan, plan === value && s.planBest]}>
+        {value === 'annual' && <View style={s.bestTag}><T size={9} weight="800" color={colors.goldInk}>{t('pro.best')}</T></View>}
+        <T size={11} weight="700" color={colors.goldText}>{t(value === 'annual' ? 'pro.yearly' : 'pro.monthly')}</T>
+        <T size={20} weight="800" adjustsFontSizeToFit numberOfLines={1}>{details?.price || (productsLoading ? '…' : '—')}</T><T size={10} muted>{value === 'annual' ? tx.annual : tx.monthly}</T>
+        {proAccess.plan === value && pro && <Badge text={t('common.active')} gold />}
+      </Tap>;
+    })}</View>
+    {(() => { const monthly = selectBillingOffer(billing.offers, 'monthly', false); const annual = selectBillingOffer(billing.offers, 'annual', false);
+      const saved = monthly && annual && monthly.currency === annual.currency ? monthly.priceMicros * 12 - annual.priceMicros : 0;
+      return saved > 0 && <T size={11} muted>{tx.savings}: {new Intl.NumberFormat(locale, { style: 'currency', currency: annual!.currency, maximumFractionDigits: 0 }).format(saved / 1000000)}</T>; })()}
+    {pro && <Card style={s.trialCard} testID="pro-status-active"><IconBox name="sparkles" size={44} icon={20} bg={colors.gold} color={colors.goldInk} /><View style={{ flex: 1, gap: 5 }}><T size={14} weight="800">{trial.active ? tx.trial : tx.active}</T><T size={11} muted>{proAccess.auto_renew ? tx.renews : tx.expires}: {expires}</T>{proAccess.source === 'google_play' && !proAccess.auto_renew && <T size={11} muted>{tx.cancelled}</T>}{proAccess.phase === 'grace' && <T size={11} color={colors.goldText}>{tx.grace}</T>}</View></Card>}
+    {!pro && ['SUBSCRIPTION_STATE_ON_HOLD', 'SUBSCRIPTION_STATE_PAUSED'].includes(proAccess.state) && <T size={12} muted>{tx.paymentIssue}</T>}
+    {!pro && proAccess.expires_at && <T size={12} muted>{tx.ended}</T>}
+    {!billing.supported ? <T size={12} muted>{tx.platform}</T> : !proAccess.billing_enabled ? <T size={12} muted>{tx.setup}</T> : <View style={{ gap: 9 }}>
+      <Button testID="pro-purchase-button" title={user.guest ? tx.login : proAccess.source === 'google_play' && pro ? tx.change : offer?.trialDays === 3 ? tx.freeTrial : tx.subscribe} variant="gold" icon="sparkles" loading={productsLoading || billing.state === 'checkout' || billing.state === 'verifying'} disabled={!proAccessLoaded || !offer || pending || (pro && proAccess.source === 'google_play' && proAccess.plan === plan)} onPress={() => void purchase()} />
+      {offer?.trialDays === 3 && <T size={11} muted>{tx.afterTrial} {offer.price} {plan === 'annual' ? tx.annual : tx.monthly}</T>}
+      <T size={11} muted>{pro && proAccess.source === 'google_play' ? tx.changeTerms : tx.terms}</T>
+      {(!offer || productsError) && <><T size={11} muted>{productsError || tx.unavailable}</T><Button title={t('common.tryAgain')} variant="secondary" size="sm" onPress={() => { setProductsError(''); void loadOffers().catch((error: any) => setProductsError(error.message)); }} /></>}
+    </View>}
+    {pending && <T size={12} muted accessibilityLiveRegion="polite">{billing.state === 'checkout' ? tx.checkout : billing.state === 'pending' ? tx.pending : billing.state === 'retry' ? tx.retry : tx.verifying}</T>}
+    {!!billing.error && <T size={11} color={colors.error}>{billing.error}</T>}
+    {billing.supported && !user.guest && <Button testID="pro-restore-button" title={tx.restore} icon="refresh" variant="secondary" disabled={billing.state === 'checkout' || billing.state === 'verifying'} onPress={() => void billing.restore().then(() => refreshProStatus()).catch((error: any) => notify(error.message))} />}
+    {proAccess.source === 'google_play' && <Button testID="pro-manage-button" title={tx.manage} icon="open-outline" variant="secondary" onPress={() => void billing.manage().catch((error: any) => notify(error.message))} />}
     <Section title={t('pro.get')} />
     <View style={s.featureGrid}>{features.map((f, i) => <Tap testID={`pro-feature-${i}`} key={f.title} style={[s.featureCard, !f.available && s.featureLocked]} onPress={f.action}>
       {f.image ? <ImageBackground source={f.image} style={s.featureArt} imageStyle={{ borderRadius: 16 }}><LinearGradient colors={[colors.transparent, colors.overlay]} style={[s.proShade, { borderRadius: 16 }]} /><Icon name={f.icon} size={22} color={colors.gold} /></ImageBackground> : <IconBox name={f.icon} size={48} icon={22} bg={f.available ? colors.goldSoft : undefined} color={f.available ? colors.goldText : colors.muted} />}
       <T size={14} weight="800">{f.title}</T><T size={11} muted numberOfLines={2}>{f.text}</T><View style={s.featureBadge}><T size={10} weight="700" color={f.available ? colors.goldText : colors.muted}>{f.badge}</T><Icon name={f.available ? 'arrow-forward' : 'lock-closed-outline'} size={12} color={f.available ? colors.goldText : colors.muted} /></View></Tap>)}</View>
     <Section title={t('pro.compare')} /><Card style={{ gap: 0, padding: 0, overflow: 'hidden' }}><View style={[s.compareRow, { backgroundColor: colors.goldSoft }]}><T size={11} weight="800" style={{ flex: 1 }}>{t('pro.feature')}</T><T size={11} weight="800" style={s.compareCol}>{t('pro.free')}</T><T size={11} weight="800" color={colors.goldText} style={s.compareCol}>Pro</T></View>
       {compare.map(([label, free, pro]) => <View key={String(label)} style={s.compareRow}><T size={12} style={{ flex: 1 }}>{label}</T><View style={s.compareCol}><Icon name={free ? 'checkmark-circle' : 'remove-circle-outline'} size={18} color={free ? colors.success : colors.muted} /></View><View style={s.compareCol}><Icon name={pro ? 'checkmark-circle' : 'remove-circle-outline'} size={18} color={colors.goldText} /></View></View>)}</Card>
-    <T muted size={11} style={{ textAlign: 'center' }}>{t('pro.footer')}</T>
+    <T muted size={11} style={{ textAlign: 'center' }}>{tx.footer}</T>
   </Page>;
 }
 

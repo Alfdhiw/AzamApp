@@ -85,9 +85,25 @@ async function prepare(n: any, silent = false) {
     { identifier: 'dismiss', buttonTitle: 'Matikan', options: { opensAppToForeground: false } },
   ]);
 }
-async function scheduleOne(n: any, a: Alarm, silent = false): Promise<string[]> {
+async function scheduleOne(n: any, a: Alarm, silent = false, expiresAt?: number | null): Promise<string[]> {
   const [hour, minute] = a.time.split(':').map(Number); const T = n.SchedulableTriggerInputTypes;
   const channelId = silent ? SILENT_CHANNEL : CHANNEL;
+  if (expiresAt !== undefined) {
+    if (!expiresAt || expiresAt <= Date.now()) return [];
+    const ids: string[] = [];
+    let cursor = new Date();
+    const horizon = Math.min(expiresAt, Date.now() + 14 * 86400000);
+    // Finite dates, not indefinite OS repeats: even Expo Go/fallback cannot ring
+    // after Pro expires while JS is closed. Native handles longer offline recurrence.
+    for (let count = 0; count < 14; count++) {
+      const date = nextFire(a, cursor);
+      if (!date || date.getTime() >= horizon) break;
+      ids.push(await n.scheduleNotificationAsync({ content: content(n, a, false, silent), trigger: { type: T.DATE, date, channelId } }));
+      if (a.repeat === 'once') break;
+      cursor = new Date(date.getTime() + 1000);
+    }
+    return ids;
+  }
   if (a.repeat === 'once') { const date = nextFire(a); return date ? [await n.scheduleNotificationAsync({ content: content(n, a, false, silent), trigger: { type: T.DATE, date, channelId } })] : []; }
   if (a.repeat === 'daily') return [await n.scheduleNotificationAsync({ content: content(n, a, false, silent), trigger: { type: T.DAILY, hour, minute, channelId } })];
   const ids: string[] = [];
@@ -95,7 +111,7 @@ async function scheduleOne(n: any, a: Alarm, silent = false): Promise<string[]> 
   return ids;
 }
 /** Re-registers every enabled alarm with the OS so they ring (sound + vibration) even when Azam is closed. */
-export async function syncAlarmNotifications(userId: string, alarms: Alarm[], options: { silent?: boolean } = {}): Promise<'web' | 'no-permission' | 'ok'> {
+export async function syncAlarmNotifications(userId: string, alarms: Alarm[], options: { silent?: boolean; expiresAt?: number | null } = {}): Promise<'web' | 'no-permission' | 'ok'> {
   if (Platform.OS === 'web') return 'web';
   const n = await import('expo-notifications');
   const silent = options.silent === true;
@@ -111,12 +127,13 @@ export async function syncAlarmNotifications(userId: string, alarms: Alarm[], op
   }
   await prepare(n, silent);
   const next: Record<string, string[]> = {};
-  for (const alarm of alarms.filter(a => a.enabled)) { const ids = await scheduleOne(n, alarm, silent); if (ids.length) next[alarm.id] = ids; }
+  for (const alarm of alarms.filter(a => a.enabled)) { const ids = await scheduleOne(n, alarm, silent, options.expiresAt); if (ids.length) next[alarm.id] = ids; }
   await storage.setItem(key, next as any);
   return 'ok';
 }
-export async function scheduleSnooze(userId: string, a: Alarm) {
+export async function scheduleSnooze(userId: string, a: Alarm, expiresAt?: number | null) {
   if (Platform.OS === 'web') return false;
+  if (expiresAt !== undefined && (!expiresAt || Date.now() + a.snooze_minutes * 60000 >= expiresAt)) return false;
   const { isNativeBlockerModuleAvailable, scheduleNativeDzikirSnooze } = await import('./blocker');
   if (isNativeBlockerModuleAvailable()) {
     await scheduleNativeDzikirSnooze(a.id, a.label, a.phrase, a.custom_audio_uri || '', a.snooze_minutes * 60);

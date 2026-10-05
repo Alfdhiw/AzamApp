@@ -60,7 +60,7 @@ export function DemoOverlay() {
     if (nativeBlocker && !nativePreview) { await checkin(modal.prayer || 'Magrib', modal.date || day); notify('Alhamdulillah. Blokir salat ini sudah dibuka.'); return; }
     close(); finishAlarm(); notify(alarm ? 'Alhamdulillah. Awali hari dengan niat baik.' : 'Jeda selesai. Catat salatmu di Beranda setelah menunaikannya.');
   };
-  const snoozeAlarm = async () => { if (!real) return; const ok = preview || !user?.user_id ? true : await scheduleSnooze(user.user_id, real).catch(() => false); if (!preview) void dismissAlarmNotifications(); close(); notify(ok ? `Alarm ditunda ${real.snooze_minutes} menit.` : 'Tunda memerlukan izin notifikasi. Alarm ditutup.'); };
+  const snoozeAlarm = async () => { if (!real) return; const expiry = settings?.pro_entitlement?.expires_at ? Date.parse(settings.pro_entitlement.expires_at) : 0; const ok = preview || !user?.user_id ? true : await scheduleSnooze(user.user_id, real, expiry).catch(() => false); if (!preview) void dismissAlarmNotifications(); close(); notify(ok ? `Alarm ditunda ${real.snooze_minutes} menit.` : 'Tunda memerlukan izin notifikasi dan akses Pro aktif. Alarm ditutup.'); };
   if (alarm) return <Bg style={{ paddingTop: insets.top, paddingBottom: insets.bottom }}>
     <View style={s.top}><Badge text={real && !preview ? 'ALARM BERBUNYI' : real ? 'PRATINJAU ALARM' : 'DEMONSTRASI ALARM'} icon={real && !preview ? 'alarm' : 'sparkles-outline'} /><Tap testID="demo-close-button" style={s.close} onPress={close}><Icon name="close" size={22} /></Tap></View>
     <Animated.View entering={FadeInDown.duration(500)} style={s.alarmBody}>

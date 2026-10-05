@@ -12,26 +12,27 @@ const cacheKey = (path: string) => `azam-api-cache:${offlineNamespace}:${encodeU
 export async function cacheOfflineResponse(path: string, data: unknown) {
   await storage.setItem(cacheKey(path), data as any);
 }
-export async function api<T = any>(path: string, body?: unknown, method?: string, timeoutMs = 30000): Promise<T> {
+export async function api<T = any>(path: string, body?: unknown, method?: string, timeoutMs = 30000, options: { fresh?: boolean } = {}): Promise<T> {
   // Expo web can retain a static manifest between config updates. Prefer the
   // runtime manifest; use the same build-time public variable as a fallback.
   const baseUrl = Constants.expoConfig?.extra?.backendUrl || process.env.EXPO_PUBLIC_BACKEND_URL;
   if (!baseUrl || !/^https?:\/\//.test(baseUrl)) throw new Error('Alamat layanan belum tersedia. Silakan coba kembali.');
   const requestMethod = method || (body ? 'POST' : 'GET');
-  const canUseOfflineCache = requestMethod === 'GET' && shouldCacheGet(path);
+  const requestToken = token;
+  const canUseOfflineCache = !options.fresh && requestMethod === 'GET' && shouldCacheGet(path);
   const storedCacheKey = canUseOfflineCache ? cacheKey(path) : '';
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(`${baseUrl.replace(/\/$/, '')}/api${path}`, {
       method: requestMethod, signal: controller.signal,
-      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: { 'Content-Type': 'application/json', ...(requestToken ? { Authorization: `Bearer ${requestToken}` } : {}) },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
     if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('Layanan belum dapat dijangkau. Silakan coba lagi.');
     const data = await response.json();
     if (!response.ok) {
-      if (response.status === 401 && !path.startsWith('/auth/session')) {
+      if (response.status === 401 && token === requestToken && !path.startsWith('/auth/session')) {
         token = ''; await storage.secureRemove(TOKEN_KEY); unauthorized?.();
       }
       const requestError: any = new Error(typeof data.detail === 'string' ? data.detail : 'Data belum dapat disimpan. Periksa isian Anda.');

@@ -48,3 +48,8 @@ ios/
 !modules/azam-blocker/
 !modules/azam-blocker/android/
 !modules/azam-blocker/android/**
+
+# Play Billing is also a local Expo module, not generated app build output.
+!modules/azam-billing/
+!modules/azam-billing/android/
+!modules/azam-billing/android/**

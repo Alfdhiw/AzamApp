@@ -9,9 +9,15 @@ class AzamBlockerModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("AzamBlocker")
 
+    AsyncFunction("validateProEntitlement") { proof: String, userId: String ->
+      AzamProEntitlement.validate(requireNotNull(appContext.reactContext), proof, userId)
+    }
+
     AsyncFunction("configure") { config: Map<String, Any?> ->
       val context = requireNotNull(appContext.reactContext)
       BlockerStore.save(context, config)
+      AzamBlockerScheduler.reconcile(context)
+      AzamAccessibilityService.instance?.onBlockerConfigChanged()
       AzamScheduleWorker.schedule(context)
       AzamAdhanScheduler.reconcile(context)
     }
@@ -45,6 +51,7 @@ class AzamBlockerModule : Module() {
     AsyncFunction("completeCheckin") { checkinId: String, completed: Boolean, returnToTarget: Boolean ->
       val context = requireNotNull(appContext.reactContext)
       BlockerStore.setCompleted(context, checkinId, completed)
+      AzamBlockerScheduler.reconcile(context)
       if (completed) AzamAdhanPlaybackService.stop(context)
       AzamAdhanScheduler.reconcile(context)
       AzamAccessibilityService.instance?.onNativeCheckin(checkinId, completed, returnToTarget)
@@ -58,10 +65,11 @@ class AzamBlockerModule : Module() {
     AsyncFunction("clearConfig") {
       val context = requireNotNull(appContext.reactContext)
       BlockerStore.clear(context)
+      AzamBlockerScheduler.cancel(context)
       AzamAdhanScheduler.cancel(context)
       AzamDzikirAlarmScheduler.clear(context)
       AzamScheduleWorker.cancel(context)
-      AzamAccessibilityService.instance?.clearOverlay()
+      AzamAccessibilityService.instance?.onBlockerConfigChanged()
     }
 
     AsyncFunction("previewAdhan") {

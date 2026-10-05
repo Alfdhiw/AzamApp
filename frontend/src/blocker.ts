@@ -127,9 +127,9 @@ export async function configureNativeBlocker(settings: any, schedule: BlockerSch
   await blocker.configure(config);
 }
 
-export async function configureNativeDzikirAlarms(alarms: NativeDzikirAlarm[], proExpiresAt: number | null = null) {
+export async function configureNativeDzikirAlarms(alarms: NativeDzikirAlarm[], proExpiresAt: number | null = null, userId = '', proProof = '') {
   if (!isNativeBlockerModuleAvailable()) return false;
-  return blocker.configureDzikirAlarms(alarms, proExpiresAt);
+  return blocker.configureDzikirAlarms(alarms, proExpiresAt, userId, proProof);
 }
 
 export async function scheduleNativeDzikirSnooze(alarmId: string, label: string, phrase: string, audioUri: string, seconds: number) {

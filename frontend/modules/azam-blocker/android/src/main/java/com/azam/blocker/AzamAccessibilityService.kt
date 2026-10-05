@@ -3,8 +3,11 @@ package com.azam.blocker
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ComponentName
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.app.KeyguardManager
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -14,9 +17,11 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.TypedValue
+import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -41,9 +46,20 @@ class AzamAccessibilityService : AccessibilityService() {
   private var cancelHold: (() -> Unit)? = null
   private var openingAzamUntil = 0L
   private var lastForegroundPackage: String? = null
+  private var screenReceiverRegistered = false
+  private val reminderTick = Runnable {
+    AzamBlockerScheduler.reconcile(this)
+    onBlockerConfigChanged()
+  }
+  private val screenReceiver = object : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+      if (intent?.action == Intent.ACTION_SCREEN_OFF) clearOverlay()
+      else onBlockerConfigChanged()
+    }
+  }
   private val finishHandoff = Runnable {
     openingAzamUntil = 0L
-    lastForegroundPackage?.let { reconcileForeground(it) }
+    onBlockerConfigChanged()
   }
 
   override fun onServiceConnected() {
@@ -53,6 +69,43 @@ class AzamAccessibilityService : AccessibilityService() {
       feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
       notificationTimeout = 100
     }
+    val filter = IntentFilter().apply {
+      addAction(Intent.ACTION_SCREEN_ON)
+      addAction(Intent.ACTION_SCREEN_OFF)
+      addAction(Intent.ACTION_USER_PRESENT)
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+    } else {
+      @Suppress("DEPRECATION")
+      registerReceiver(screenReceiver, filter)
+    }
+    screenReceiverRegistered = true
+    AzamBlockerScheduler.reconcile(this)
+    onBlockerConfigChanged()
+    Log.i("AzamBlocker", "Accessibility connected; persisted reminder restored")
+  }
+
+  /** Runs for an alarm, settings update, unlock, or cached schedule refresh. */
+  fun onBlockerConfigChanged() {
+    if (Looper.myLooper() != Looper.getMainLooper()) {
+      mainHandler.post { onBlockerConfigChanged() }
+      return
+    }
+    mainHandler.removeCallbacks(reminderTick)
+    val config = BlockerStore.parse(this)
+    val now = System.currentTimeMillis()
+    BlockerScheduleResolver.nextBoundaryMillis(config, now)?.let { boundary ->
+      // No polling loop: one main-thread callback at the next prayer boundary
+      // also keeps a foreground target responsive if Android delays an alarm.
+      mainHandler.postDelayed(reminderTick, (boundary - now).coerceAtLeast(1L))
+    }
+    if (!config.enabled) {
+      clearOverlay()
+      return
+    }
+    if (SystemClock.uptimeMillis() < openingAzamUntil) return
+    lastForegroundPackage?.let { reconcileForeground(it) }
   }
 
   override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -72,6 +125,12 @@ class AzamAccessibilityService : AccessibilityService() {
   }
 
   private fun reconcileForeground(foregroundPackage: String) {
+    val interactive = getSystemService(PowerManager::class.java)?.isInteractive == true
+    val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+    if (!interactive || locked) {
+      clearOverlay()
+      return
+    }
     if (foregroundPackage == packageName() || safePackages().contains(foregroundPackage)) {
       clearOverlay()
       return
@@ -94,9 +153,16 @@ class AzamAccessibilityService : AccessibilityService() {
     if (overlay == null) showOverlay(entry, foregroundPackage)
   }
 
-  override fun onInterrupt() = clearOverlay()
+  override fun onInterrupt() {
+    lastForegroundPackage = null
+    clearOverlay()
+  }
 
   override fun onDestroy() {
+    if (screenReceiverRegistered) {
+      unregisterReceiver(screenReceiver)
+      screenReceiverRegistered = false
+    }
     mainHandler.removeCallbacksAndMessages(null)
     clearOverlay()
     if (instance === this) instance = null
@@ -109,7 +175,7 @@ class AzamAccessibilityService : AccessibilityService() {
       return
     }
     if (!completed) {
-      clearOverlay()
+      onBlockerConfigChanged()
       return
     }
     clearOverlay()
@@ -313,7 +379,11 @@ class AzamAccessibilityService : AccessibilityService() {
       overlayStatusText = status
       overlayEntryId = entry.id
       activeTargetPackage = targetPackage
-    }.onFailure { clearOverlay() }
+      Log.i("AzamBlocker", "Overlay attached; entry=${entry.id}")
+    }.onFailure {
+      Log.e("AzamBlocker", "Overlay attachment failed", it)
+      clearOverlay()
+    }
   }
 
   private fun prayerIcon(prayer: String): ImageView = ImageView(this).apply {

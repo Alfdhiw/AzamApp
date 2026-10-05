@@ -1,0 +1,16 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.azam.billing'
+version = '1.0.0'
+
+android {
+  namespace 'com.azam.billing'
+  defaultConfig { versionCode 1; versionName '1.0.0' }
+}
+
+dependencies {
+  implementation 'com.android.billingclient:billing:9.1.0'
+}

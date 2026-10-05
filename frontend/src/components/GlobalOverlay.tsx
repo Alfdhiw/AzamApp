@@ -86,8 +86,8 @@ function RakaatPreview() {
   return <View style={s.body}><Badge text="KONSEP PRO · BELUM TERSEDIA" gold /><LevelBadge name="Purnama" size={110} style={{ alignSelf: 'center' }} /><T size={24} weight="800">Fokus pada salatmu.</T><T muted>Penghitungan rakaat otomatis membutuhkan integrasi sensor native dan pengujian posisi perangkat. Versi ini tidak mendeteksi sujud atau menghitung rakaat otomatis.</T><Card><Icon name="information-circle-outline" color={colors.onBrandSecondary} /><T size={12} muted style={{ marginTop: 12 }}>Fitur belum dapat diaktifkan. Jangan mengandalkan pratinjau ini untuk menentukan jumlah rakaat.</T></Card></View>;
 }
 function LinkGoogleSheet() {
-  const { linkGoogle, loading, authError, setModal } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { t } = useI18n();
-  const link = async () => { if (await linkGoogle()) setModal(null); };
+  const { linkGoogle, loading, authError, setModal, modal, go } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { t } = useI18n();
+  const link = async () => { const forPro = modal.reason === 'pro'; if (await linkGoogle()) { setModal(null); if (forPro) go('pro'); } };
   return <View style={s.body} testID="link-google-sheet">
     <View style={s.verseIcon}><Icon name="logo-google" size={35} color={colors.brandTertiary} /></View>
     <T muted size={15}>{t('auth.linkGoogleBody')}</T>

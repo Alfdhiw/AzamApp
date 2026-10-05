@@ -48,6 +48,10 @@ class AzamDzikirAlarmService : Service() {
       return START_NOT_STICKY
     }
     if (intent?.action != ACTION_PLAY) return START_NOT_STICKY
+    if (!AzamDzikirAlarmScheduler.isEntitlementActive(this)) {
+      finishService()
+      return START_NOT_STICKY
+    }
     val phrase = intent.getStringExtra(AzamDzikirAlarmScheduler.EXTRA_PHRASE)?.trim().orEmpty()
     if (phrase.isEmpty()) {
       finishService()
@@ -67,6 +71,7 @@ class AzamDzikirAlarmService : Service() {
     }
     val nextToken = "azam-dzikir-${System.currentTimeMillis()}"
     token = nextToken
+    scheduleEntitlementGuard(nextToken)
     if (activeAudioUri != null && !playCustomAudio(activeAudioUri!!, nextToken, phrase)) {
       startTts(phrase, nextToken)
     } else if (activeAudioUri == null) {
@@ -191,6 +196,15 @@ class AzamDzikirAlarmService : Service() {
         }
       }
     }, REPEAT_DELAY_MILLIS)
+  }
+
+  private fun scheduleEntitlementGuard(expectedToken: String) {
+    mainHandler.postDelayed({
+      if (!finishing && token == expectedToken) {
+        if (!AzamDzikirAlarmScheduler.isEntitlementActive(this)) finishService()
+        else scheduleEntitlementGuard(expectedToken)
+      }
+    }, 1000L)
   }
 
   private fun finishService() {

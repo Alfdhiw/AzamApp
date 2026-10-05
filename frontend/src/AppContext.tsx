@@ -10,8 +10,11 @@ import { setColorScheme } from './theme';
 import { setLanguage } from './i18n';
 import { getNotificationPermission, type NotificationPermissionStatus } from './permissions';
 import { BLOCKER_SCHEDULE_DAYS, blocker as nativeBlocker, checkinId, configureNativeBlocker, isNativeBlocker, scheduleEntries } from './blocker';
-import { TRIAL_DAYS } from './pro';
+import { hasPro } from './pro';
+import { clearProAccess, useProAccess } from './pro-access';
+import { clearPendingPurchases, useBilling } from './billing';
 import { cancelAlarmNotifications, deviceTimezone } from './alarms';
+import { cancelSunnahNotifications } from './sunnah-notifications';
 import { getCustomAlarmAudioForAlarm, removeCustomAlarmAudio } from './custom-alarm-audio';
 
 export type ScreenName = 'home' | 'quran' | 'focus' | 'progress' | 'settings' | 'qibla' | 'achievements' | 'pro' | 'reader' | 'hajj' | 'alarms' | 'sunnah';
@@ -22,6 +25,8 @@ export const USER_CACHE_KEY = 'azam-user-cache';
 const Context = createContext<any>(null);
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<any>(null);
+  const proAccess = useProAccess(user);
+  const billing = useBilling(user, proAccess.accept);
   const [loading, setLoading] = useState(true);
   const [introDone, setIntroDone] = useState<boolean | null>(null);
   const [showIntro, setShowIntro] = useState(false);
@@ -79,7 +84,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const persistSettings = useCallback(async (userId: string, value: any) => {
     settingsRef.current = value;
     setSettings(value);
-    setColorScheme(value.dark ? 'dark' : 'light');
     setLanguage(value.language);
     await cacheOfflineResponse('/settings', value);
     await enqueueOfflineMutation(userId, { type: 'settings', key: 'settings', method: 'PUT', path: '/settings', body: value });
@@ -90,7 +94,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const loadSettings = useCallback(async (userId?: string) => {
     if (userId) setOfflineUser(userId);
     const value = await api('/settings', undefined, 'GET', 5000); settingsRef.current = value; setSettings(value);
-    setColorScheme(value.dark ? 'dark' : 'light'); setLanguage(value.language);
+    setLanguage(value.language);
   }, []);
   const accept = useCallback(async (result: any) => {
     setToken(result.session_token);
@@ -116,6 +120,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     onUnauthorized(() => {
       void nativeBlocker.clearConfig().catch(() => {});
+      void storage.getItem<any>(USER_CACHE_KEY, null).then(async cached => {
+        if (cached?.user_id) {
+          await clearProAccess(cached.user_id); await clearPendingPurchases(cached.user_id);
+          await cancelAlarmNotifications(cached.user_id).catch(() => {});
+          await cancelSunnahNotifications(cached.user_id).catch(() => {});
+        }
+      });
       setOfflineUser(null); void storage.removeItem(USER_CACHE_KEY);
       setUser(null); setSettings(null); setNotificationPermission('undetermined'); setBlockerSchedule([]); setPendingCheckins([]); setCheckinSyncState('idle'); settingsRef.current = null; queryClient.clear();
     });
@@ -148,6 +159,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => { clearInterval(timer); if (toastTimer.current) clearTimeout(toastTimer.current); if (snoozeTimer.current) clearTimeout(snoozeTimer.current); if (readingProgressTimer.current) clearTimeout(readingProgressTimer.current); };
   }, [loadSettings, queryClient]);
+  useEffect(() => {
+    // Preserve the preference, but a lapsed entitlement must not keep Pro active.
+    setColorScheme(settings?.dark && hasPro({ pro_entitlement: proAccess.entitlement }) ? 'dark' : 'light');
+  }, [settings?.dark, proAccess.entitlement]);
   useEffect(() => {
     if (!user?.user_id) return;
     const timer = setTimeout(() => { void refreshNotificationPermission(); }, 0);
@@ -185,7 +200,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const updateSettings = async (patch: any) => {
     try {
       if (!user?.user_id || !settingsRef.current) throw new Error('Sesi pengguna belum tersedia.');
-      await persistSettings(user.user_id, { ...settingsRef.current, ...patch });
+      // Subscription grants and legacy trial dates are never a settings mutation.
+      const { pro_preview: _grant, pro_trial_started: _trial, pro_entitlement: _proof, ...safePatch } = patch;
+      void _grant; void _trial; void _proof;
+      await persistSettings(user.user_id, { ...settingsRef.current, ...safePatch });
       return true;
     } catch (e: any) { notify(e.message); return false; }
   };
@@ -205,9 +223,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }, 1000);
   }, [syncOffline, user]);
   const logout = async () => {
+    const departingUser = user?.user_id;
+    // Capture the authorized logout request before invalidating local ownership.
+    const remoteLogout = api('/auth/logout', {}).catch(() => {});
+    setToken(''); setUser(null); setSettings(null); settingsRef.current = null; setModal(null);
+    if (departingUser) { await clearProAccess(departingUser); await clearPendingPurchases(departingUser); }
     if (snoozeTimer.current) clearTimeout(snoozeTimer.current);
-    if (user?.user_id) { try { await cancelAlarmNotifications(user.user_id); } catch { /* Local cleanup continues even if notification APIs fail. */ } }
-    try { await api('/auth/logout', {}); } catch { /* Local cleanup always runs. */ }
+    if (departingUser) { try { await cancelAlarmNotifications(departingUser); } catch { /* Local cleanup continues even if notification APIs fail. */ } }
+    if (departingUser) await cancelSunnahNotifications(departingUser).catch(() => {});
+    await remoteLogout;
     try { await signOutGoogle(); } catch { /* Local cleanup always runs. */ }
     try { await nativeBlocker.clearConfig(); } catch { /* Native cleanup is best effort. */ }
     await storage.secureRemove(TOKEN_KEY); await storage.removeItem(USER_CACHE_KEY); setOfflineUser(null);
@@ -278,38 +302,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setCheckinSyncState(items.length ? 'pending' : 'idle');
     });
   }, [user?.user_id]);
-  useEffect(() => {
-    if (!user?.user_id) return;
-    let disposed = false;
-    const refreshProStatus = async () => {
-      const current = settingsRef.current;
-      if (!current || disposed) return;
-      try {
-        const remote = await api('/settings', undefined, 'GET', 5000);
-        if (disposed || !remote || typeof remote.pro_preview !== 'boolean') return;
-        const started = remote.pro_trial_started || current.pro_trial_started;
-        const startedAt = started ? new Date(started).getTime() : NaN;
-        const expired = Number.isFinite(startedAt) && Date.now() >= startedAt + TRIAL_DAYS * 24 * 60 * 60 * 1000;
-        const nextPreview = expired ? false : remote.pro_preview;
-        if (current.pro_preview === nextPreview && current.pro_trial_started === started) return;
-        const next = { ...current, pro_preview: nextPreview, pro_trial_started: started || null };
-        settingsRef.current = next;
-        setSettings(next);
-        void cacheOfflineResponse('/settings', next);
-      } catch {
-        // Existing cached settings keep the app usable while offline.
-      }
-    };
-    void refreshProStatus();
-    const interval = setInterval(() => { void refreshProStatus(); }, 5 * 60 * 1000);
-    const appStateSubscription = AppState.addEventListener('change', state => { if (state === 'active') void refreshProStatus(); });
-    let removeOnlineListener = () => {};
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      window.addEventListener('online', refreshProStatus);
-      removeOnlineListener = () => window.removeEventListener('online', refreshProStatus);
-    }
-    return () => { disposed = true; clearInterval(interval); appStateSubscription.remove(); removeOnlineListener(); };
-  }, [user?.user_id]);
   const localMinute = new Intl.DateTimeFormat('en-GB', { timeZone: settings?.timezone || 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hour12: false }).format(now);
   const nextDate = new Date(`${day}T12:00:00Z`); nextDate.setUTCDate(nextDate.getUTCDate() + 1);
   const tomorrow = nextDate.toISOString().slice(0, 10);
@@ -373,6 +365,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [day, prayerLatitude, prayerLongitude, user?.user_id]);
   useEffect(() => {
     if (!isNativeBlocker || !user || !settings) return;
+    // Keep the persisted native scheduler running while the initial cache/API
+    // load is still pending. An empty React state is not a request to disable it.
+    if (settings.blocker_enabled && !blockerScheduleLoaded && blockerSchedule.length === 0) return;
     const calendar = progress.data?.calendar || {};
     const completedCheckins = Object.entries(calendar).flatMap(([date, names]) =>
       (Array.isArray(names) ? names : []).map(name => checkinId(date, String(name))),
@@ -381,7 +376,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       completedCheckins.push(...progress.data.today.map((name: string) => checkinId(day, name)));
     }
     void configureNativeBlocker(settings, blockerSchedule, completedCheckins).catch(() => {});
-  }, [user, settings, day, progress.data?.calendar, progress.data?.today, blockerSchedule]);
+  }, [user, settings, day, progress.data?.calendar, progress.data?.today, blockerSchedule, blockerScheduleLoaded]);
   useEffect(() => {
     if (isNativeBlocker) return;
     if (!user || !settings?.onboarded || !settings?.blocker_enabled || !settings.blocked_apps.length) return;
@@ -393,10 +388,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       lastBlocker.current = key;
       (async () => {
         const shown = await storage.getItem('last-blocker-demo', '');
-        if (shown !== key) { await storage.setItem('last-blocker-demo', key); setModal({ type: 'blocker', prayer: prayer.name, pro: settings.pro_preview }); }
+        if (shown !== key) { await storage.setItem('last-blocker-demo', key); setModal({ type: 'blocker', prayer: prayer.name, pro: hasPro({ pro_entitlement: proAccess.entitlement }) }); }
       })();
     }
-  }, [user, settings, prayers.data, day, localMinute]);
+  }, [user, settings, prayers.data, day, localMinute, proAccess.entitlement]);
   const events = useQuery({ queryKey: ['islamic-events', day], queryFn: () => api(`/islamic-events?start=${day}&days=400`).then(r => r.data), enabled: !!user, staleTime: 86400000 });
   const daily = useQuery({ queryKey: ['daily', day], queryFn: () => api(`/quran/daily?day=${day}`).then(r => r.data), enabled: !!user, staleTime: 3600000 });
   // Alarms live on the server (synced across devices) with a local copy so they still load and ring offline.
@@ -526,7 +521,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notify('Pengingat demonstrasi muncul dalam 5 menit selama sesi Azam tetap terbuka.');
     snoozeTimer.current = setTimeout(() => setModal({ type: 'blocker' }), 5 * 60 * 1000);
   };
-  return <Context.Provider value={{ user, setUser, loading, authError, guest, google, linkGoogle, logout, settings, updateSettings, updateReadingProgress, syncOffline, pendingCheckins, checkinSyncState, notificationPermission, refreshNotificationPermission, screen, go, goBack, routeStack, surah, readerVerse, read, introDone, showIntro, setShowIntro, finishIntro,
+  const visibleSettings = settings ? { ...settings, pro_entitlement: proAccess.entitlement,
+    pro_preview: hasPro({ pro_entitlement: proAccess.entitlement }, now.getTime()) } : null;
+  return <Context.Provider value={{ user, setUser, loading, authError, guest, google, linkGoogle, logout, settings: visibleSettings,
+    proAccess: proAccess.entitlement, proAccessLoaded: proAccess.loaded, refreshProStatus: proAccess.refresh, billing,
+    updateSettings, updateReadingProgress, syncOffline, pendingCheckins, checkinSyncState, notificationPermission, refreshNotificationPermission, screen, go, goBack, routeStack, surah, readerVerse, read, introDone, showIntro, setShowIntro, finishIntro,
     toast, notify, modal, setModal, now, day, localMinute, month, setMonth, events, progress, prayers, tomorrowPrayers, daily, checkin, checking, snooze, alarms, saveAlarm, removeAlarm,
     blockerSchedule, blockerScheduleLoading, blockerScheduleLoaded }}>{children}</Context.Provider>;
 }

@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit
 class AzamScheduleWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
   override fun doWork(): Result {
     val config = BlockerStore.parse(applicationContext)
+    AzamBlockerScheduler.reconcile(applicationContext)
     AzamAdhanScheduler.reconcile(applicationContext)
     val base = config.backendUrl
     val latitude = config.latitude
@@ -58,6 +59,8 @@ class AzamScheduleWorker(context: Context, params: WorkerParameters) : Worker(co
       BlockerStore.updateSchedule(applicationContext, retained + entries)
     }
     AzamAdhanScheduler.reconcile(applicationContext)
+    AzamBlockerScheduler.reconcile(applicationContext)
+    AzamAccessibilityService.instance?.onBlockerConfigChanged()
     return Result.success()
   }
 

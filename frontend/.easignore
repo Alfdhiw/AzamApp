@@ -8,6 +8,15 @@ dist/
 build/
 android/
 ios/
+!modules/azam-blocker/android/
+!modules/azam-blocker/android/**
+!modules/azam-billing/android/
+!modules/azam-billing/android/**
+
+# Billing private keys and local API-check artifacts must never enter an APK.
+.cache/
+**/secrets/
+*.pem
 
 # Test and Python caches
 .pytest_cache/

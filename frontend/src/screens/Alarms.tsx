@@ -8,7 +8,7 @@ import { Badge, Button, Card, Icon, IconBox, Page, Status, T, Tap } from '@/src/
 import { AnimatedCat } from '@/src/components/AnimatedCat';
 import { useI18n } from '@/src/i18n';
 import { screenText } from '@/src/screenText';
-import { trialInfo } from '@/src/pro';
+import { hasPro } from '@/src/pro';
 
 const META: Record<string, { ringsIn: string; passed: string; off: string }> = {
   id: { ringsIn: 'Berbunyi dalam', passed: 'Waktunya sudah lewat', off: 'Nonaktif' },
@@ -20,7 +20,7 @@ const META: Record<string, { ringsIn: string; passed: string; off: string }> = {
 export function Alarms() {
   const { alarms, saveAlarm, setModal, notify, now, settings, go, notificationPermission, refreshNotificationPermission } = useApp(); const s = useStyles(); const { colors } = useTheme();
   const { lang, t } = useI18n(); const tx = screenText(lang).alarms; const meta = META[lang] || META.id;
-  const pro = trialInfo(settings).active;
+  const pro = hasPro(settings);
   const list: Alarm[] = alarms.data || [];
   const next = soonest(list, now);
   const [timingStatus, setTimingStatus] = useState<{ supported: boolean; exactGranted: boolean; usingExact: boolean } | null>(null);

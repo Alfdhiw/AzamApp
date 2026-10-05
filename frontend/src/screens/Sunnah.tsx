@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Switch, View } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApp } from '../AppContext';
+import { hasPro } from '@/src/pro';
 import { api, cacheOfflineResponse } from '../api';
 import { applyPendingSunnahMutations, enqueueOfflineMutation, readOfflineMutations } from '../offline-mutations';
 import { useI18n } from '../i18n';
@@ -27,7 +28,7 @@ export function SunnahScreen() {
   } });
   const doneToday: string[] = status.data?.today || [];
   const label = CHECK_LABEL[lang] || CHECK_LABEL.id;
-  const pro = !!settings?.pro_preview; const enabled: SunnahKey[] = settings?.sunnah_reminders || [];
+  const pro = hasPro(settings); const enabled: SunnahKey[] = settings?.sunnah_reminders || [];
   const slots = sunnahSlots(prayers.data);
   const markToday = async (key: SunnahKey) => {
     try {

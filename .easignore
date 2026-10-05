@@ -6,6 +6,12 @@ backend/__pycache__/
 backend/**/__pycache__/
 backend/.venv/
 backend/**/*.py[cod]
+backend/.env
+backend/.env.*
+!backend/.env.example
+.cache/
+**/secrets/
+*.pem
 
 # Frontend dependencies and local build state
 frontend/node_modules/

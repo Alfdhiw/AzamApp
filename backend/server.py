@@ -21,11 +21,13 @@ from pymongo.errors import DuplicateKeyError
 from pydantic import BaseModel, Field, model_validator
 
 from firebase_auth import FirebaseAuthError, verify_google_id_token
+from billing import BillingService, ProEntitlement, authenticate_google_job
 
 load_dotenv(Path(__file__).parent / '.env')
 client = AsyncIOMotorClient(os.environ['MONGO_URL'])
 db = client[os.environ['DB_NAME']]
 http = httpx.AsyncClient(timeout=20, follow_redirects=True)
+billing = BillingService(db, http)
 
 # ---- Emergent managed push (SuprSend relay). Only the backend talks to the relay. ----
 PUSH_BASE_URL = 'https://integrations.emergentagent.com'
@@ -62,6 +64,7 @@ async def lifespan(_app):
     await db.sunnah_logs.create_index([('user_id', 1), ('date', 1), ('key', 1)], unique=True)
     await db.quran_bookmarks.create_index([('user_id', 1), ('surah', 1), ('verse', 1)], unique=True)
     await db.quran_bookmarks.create_index([('user_id', 1), ('created_at', -1)])
+    await billing.indexes()
     if os.environ.get('EMERGENT_LLM_KEY'):
         try:
             await run_in_threadpool(init_storage)
@@ -159,29 +162,8 @@ class Settings(BaseModel):
     sunnah_since: str | None = None
     # Home header shows the profile photo instead of the Azam logo (default: logo).
     home_photo: bool = False
-    # Azam Pro: one free 3-day trial per account. Set once when the trial starts (UTC ISO); never reset.
+    # Historical legacy trial start (UTC ISO): preserved, never client-activated or reset.
     pro_trial_started: str | None = None
-
-
-PRO_TRIAL_DAYS = 3
-
-
-def apply_pro_trial(settings: 'Settings') -> 'Settings':
-    """Server-side source of truth for the 3-day Pro trial: starts the clock on first activation, expires after 3 days."""
-    now = datetime.now(timezone.utc)
-    if settings.pro_preview and not settings.pro_trial_started:
-        settings.pro_trial_started = now.isoformat()
-    if settings.pro_trial_started:
-        try:
-            started = datetime.fromisoformat(settings.pro_trial_started)
-        except ValueError:
-            started = now
-            settings.pro_trial_started = now.isoformat()
-        if started.tzinfo is None:
-            started = started.replace(tzinfo=timezone.utc)
-        if now - started >= timedelta(days=PRO_TRIAL_DAYS):
-            settings.pro_preview = False
-    return settings
 
 
 SUNNAH_KEYS = ('tahajud', 'dhuha', 'witir', 'rawatib')
@@ -405,10 +387,9 @@ async def get_file(path: str, token: str | None = None, authorization: str | Non
 async def get_settings(user=Depends(current_user)):
     doc = await db.settings.find_one({'user_id': user['user_id']}, {'_id': 0})
     settings = Settings(**(doc or {}))
-    expired = apply_pro_trial(settings)
-    if doc and doc.get('pro_preview') and not expired.pro_preview:
-        await db.settings.update_one({'user_id': user['user_id']}, {'$set': {'pro_preview': False}})
-    return expired
+    entitlement = await billing.status(user, doc or {})
+    settings.pro_preview = entitlement['active']
+    return settings
 
 
 @router.put('/settings', response_model=Settings)
@@ -419,11 +400,56 @@ async def save_settings(body: Settings, user=Depends(current_user)):
     except ZoneInfoNotFoundError:
         raise HTTPException(422, 'Zona waktu tidak valid.')
     # The trial start date is owned by the server: clients can neither set nor reset it.
-    existing = await db.settings.find_one({'user_id': user['user_id']}, {'_id': 0, 'pro_trial_started': 1})
+    existing = await db.settings.find_one({'user_id': user['user_id']}, {'_id': 0})
     body.pro_trial_started = (existing or {}).get('pro_trial_started')
-    body = apply_pro_trial(body)
+    # The new backend never starts legacy trials. A sales kill switch must not
+    # reopen the old settings-based grant path; existing trial dates still finish.
+    entitlement = await billing.status(user, {**(existing or {}), 'pro_trial_started': body.pro_trial_started})
+    body.pro_preview = entitlement['active']
     await db.settings.update_one({'user_id': user['user_id']}, {'$set': body.model_dump()}, upsert=True)
     return body
+
+
+class BillingPrepare(BaseModel):
+    plan: Literal['monthly', 'annual']
+
+
+class BillingVerify(BaseModel):
+    purchase_token: str = Field(min_length=1, max_length=8192)
+
+
+@router.get('/pro/status', response_model=ProEntitlement)
+async def pro_status(user=Depends(current_user)):
+    return await billing.status(user)
+
+
+@router.post('/billing/prepare')
+async def billing_prepare(body: BillingPrepare, user=Depends(current_user)):
+    return await billing.prepare(user, body.plan)
+
+
+@router.post('/billing/verify', response_model=ProEntitlement)
+async def billing_verify(body: BillingVerify, user=Depends(current_user)):
+    if user.get('guest'):
+        raise HTTPException(403, 'Hubungkan akun Google sebelum berlangganan.')
+    return await billing.verify(body.purchase_token, user)
+
+
+@router.post('/billing/google-play/rtdn')
+async def billing_rtdn(body: dict, authorization: str | None = Header(default=None)):
+    await authenticate_google_job(authorization, 'PLAY_RTDN_AUDIENCE', 'PLAY_RTDN_SERVICE_ACCOUNT_EMAIL')
+    try:
+        return await billing.rtdn(body)
+    except HTTPException as exc:
+        if exc.status_code in (409, 503):
+            raise HTTPException(503, 'Pemrosesan pembayaran perlu diulang.') from exc
+        raise
+
+
+@router.post('/billing/reconcile')
+async def billing_reconcile(authorization: str | None = Header(default=None)):
+    await authenticate_google_job(authorization, 'PLAY_SCHEDULER_AUDIENCE', 'PLAY_SCHEDULER_SERVICE_ACCOUNT_EMAIL')
+    return await billing.reconcile()
 
 
 # ---- Alarms: date + time + label, once/daily/weekly, on/off, snooze. Soft-deleted, never destroyed. ----
@@ -652,6 +678,8 @@ async def sunnah_nudge_check(user=Depends(current_user)):
     """On app open: if Tahajud/Dhuha reminders are on but missed two days running, send one gentle push (deduped per day)."""
     from zoneinfo import ZoneInfo
     settings = await get_settings(user)
+    if not settings.pro_preview:
+        return Data(data={'nudged': []})
     lang = settings.language if settings.language in ('id', 'en', 'ms', 'ar') else 'id'
     reminders = set(settings.sunnah_reminders or [])
     today = datetime.now(ZoneInfo(settings.timezone)).date()

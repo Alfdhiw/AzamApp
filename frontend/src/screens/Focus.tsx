@@ -3,6 +3,7 @@ import { AppState, ImageBackground, Platform, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useApp } from '@/src/AppContext';
+import { hasPro } from '@/src/pro';
 import { makeStyles, useTheme } from '@/src/theme';
 import { IMG } from '@/src/assets';
 import { Badge, Button, Card, Icon, IconBox, Page, T, Tap } from '@/src/components/ui';
@@ -56,7 +57,7 @@ export function Focus() {
     const timer = setTimeout(() => { void refreshAccessibility(); }, 350);
     return () => clearTimeout(timer);
   }, [blockerScheduleLoaded, blockerSchedule.length, refreshAccessibility, settings?.blocker_enabled]);
-  const pro = !!settings.pro_preview;
+  const pro = hasPro(settings);
   const nextAlarm = soonest(alarms.data, now); const activeAlarms = pro ? (alarms.data || []).filter((a: any) => a.enabled).length : 0;
   const completedCheckins = Object.entries(progress?.data?.calendar || {}).flatMap(([date, names]) => (Array.isArray(names) ? names : []).map(name => `${date}:${String(name)}`));
   if (day && Array.isArray(progress?.data?.today)) completedCheckins.push(...progress.data.today.map((name: string) => `${day}:${name}`));
@@ -144,7 +145,7 @@ export function Focus() {
         : <Button testID="alarm-manage-button" title={t('pro.trialStart')} icon="sparkles" variant="gold" style={{ flex: 1 }} onPress={() => go('pro')} />}</View>
     </Card>
     <Tap testID="focus-ambient-button" style={s.proCard} onPress={() => setModal({ type: 'ambient' })}><View style={[s.proArt, { backgroundColor: colors.brandSecondary, alignItems: 'center', justifyContent: 'center' }]}><Icon name="rainy-outline" size={28} color={colors.onBrandSecondary} /></View><View style={{ flex: 1, gap: 4 }}><Badge text="RAMAH ADHD" icon="sparkles-outline" /><T size={15} weight="700">Suasana tenang saat membaca</T><T size={11} muted>Atur volume hujan & kucing — juga tersedia di pembaca Al-Qur’an.</T></View><Icon name="chevron-forward" color={colors.muted} /></Tap>
-    <Tap testID="focus-pro-button" style={s.proCard} onPress={() => go('pro')}><LinearGradient colors={[colors.goldSoft, colors.transparent]} style={s.shade} /><ImageBackground source={IMG.hajj} style={s.proArt} imageStyle={{ borderRadius: 20 }} /><View style={{ flex: 1, gap: 4 }}><Badge text={pro ? 'AZAM PRO · AKTIF' : 'AZAM PRO · GRATIS 3 HARI'} gold icon="sparkles" /><T size={15} weight="700">Panduan Haji & Umroh, alarm dzikir, suara premium</T><T size={11} muted>{pro ? 'Jelajahi semua fitur Pro.' : t('pro.trialNote')}</T></View><Icon name="arrow-forward" color={colors.goldText} /></Tap>
+    <Tap testID="focus-pro-button" style={s.proCard} onPress={() => go('pro')}><LinearGradient colors={[colors.goldSoft, colors.transparent]} style={s.shade} /><ImageBackground source={IMG.hajj} style={s.proArt} imageStyle={{ borderRadius: 20 }} /><View style={{ flex: 1, gap: 4 }}><Badge text={pro ? 'AZAM PRO · AKTIF' : 'AZAM PRO'} gold icon="sparkles" /><T size={15} weight="700">Pengingat sunah, alarm dzikir & Quran offline</T><T size={11} muted>{pro ? 'Jelajahi semua fitur Pro.' : t('pro.trialNote')}</T></View><Icon name="arrow-forward" color={colors.goldText} /></Tap>
   </Page>;
 }
 const useStyles = makeStyles(c => ({

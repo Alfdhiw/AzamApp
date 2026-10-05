@@ -35,6 +35,7 @@ export type NativeDzikirAlarm = {
 };
 
 type NativeBlocker = {
+  validateProEntitlement(proof: string, userId: string): Promise<{ active: boolean; expiresAt: number }>;
   configure(config: BlockerConfig): Promise<void>;
   getStatus(): Promise<{ supported: boolean; enabled: boolean; serviceEnabled: boolean }>;
   openAccessibilitySettings(): Promise<void>;
@@ -71,6 +72,11 @@ function nativeModule() {
 }
 
 export const blocker = {
+  async validateProEntitlement(proof: string, userId: string) {
+    const native = nativeModule();
+    if (!native || typeof native.validateProEntitlement !== 'function') return { active: false, expiresAt: 0 };
+    return native.validateProEntitlement(proof, userId);
+  },
   async configure(config: BlockerConfig) {
     await nativeModule()?.configure(config);
   },
@@ -131,11 +137,12 @@ export const blocker = {
   async openExactAlarmSettings() {
     await nativeModule()?.openExactAlarmSettings();
   },
-  async configureDzikirAlarms(alarms: NativeDzikirAlarm[], proExpiresAt: number | null = null) {
+  async configureDzikirAlarms(alarms: NativeDzikirAlarm[], proExpiresAt: number | null = null, userId = '', proProof = '') {
     const native = nativeModule();
     if (!native || typeof native.configureDzikirAlarms !== 'function') return false;
-    await native.configureDzikirAlarms(JSON.stringify({ enabled: alarms.length > 0, proExpiresAt: proExpiresAt || 0, alarms }));
-    return true;
+    const verified = !alarms.length || (await this.validateProEntitlement(proProof, userId)).active;
+    await native.configureDzikirAlarms(JSON.stringify({ enabled: verified && alarms.length > 0, proExpiresAt: proExpiresAt || 0, userId, proProof, alarms: verified ? alarms : [] }));
+    return verified;
   },
   async scheduleDzikirSnooze(alarmId: string, label: string, phrase: string, audioUri: string, seconds: number) {
     const native = nativeModule();

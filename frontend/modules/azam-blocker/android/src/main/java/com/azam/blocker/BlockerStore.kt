@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.text.ParsePosition
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
@@ -31,6 +32,22 @@ data class BlockerConfig(
 )
 
 internal object BlockerScheduleResolver {
+  /** Next native wake-up, including completed windows which supersede older prayers. */
+  fun nextBoundaryMillis(config: BlockerConfig, nowMillis: Long): Long? {
+    if (!config.enabled || config.blockedPackages.isEmpty() || config.blockedPrayers.isEmpty()) return null
+    val zone = BlockerStore.timeZone(config.timezone)
+    val calendar = Calendar.getInstance(zone).apply { timeInMillis = nowMillis }
+    val format = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = zone }
+    val firstDate = format.format(calendar.time)
+    calendar.add(Calendar.DAY_OF_YEAR, BlockerStore.SCHEDULE_WINDOW_DAYS - 1)
+    val lastDate = format.format(calendar.time)
+    return config.schedule.asSequence()
+      .filter { it.date in firstDate..lastDate && config.blockedPrayers.contains(it.prayer) }
+      .mapNotNull { BlockerStore.parseStartMillis(it, zone, config.reminderMinutes) }
+      .filter { it > nowMillis }
+      .minOrNull()
+  }
+
   fun activeEntry(config: BlockerConfig, nowMillis: Long): BlockerScheduleEntry? {
     if (!config.enabled || config.blockedPackages.isEmpty() || config.blockedPrayers.isEmpty()) return null
     val zone = BlockerStore.timeZone(config.timezone)

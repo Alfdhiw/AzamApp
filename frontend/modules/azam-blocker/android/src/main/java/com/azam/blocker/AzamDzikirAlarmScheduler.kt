@@ -48,8 +48,12 @@ object AzamDzikirAlarmScheduler {
   fun configure(context: Context, payload: String) {
     val appContext = context.applicationContext
     cancelScheduled(appContext)
-    AzamDzikirAlarmService.stop(appContext)
     val safePayload = runCatching { JSONObject(payload) }.getOrNull() ?: JSONObject().apply { put("enabled", false) }
+    val previous = readConfig(appContext)
+    if (previous.optString("userId") != safePayload.optString("userId") ||
+      previous.optJSONArray("alarms")?.toString() != safePayload.optJSONArray("alarms")?.toString()) {
+      AzamDzikirAlarmService.stop(appContext)
+    }
     preferences(appContext).edit().putString(CONFIG, safePayload.toString()).apply()
     reconcile(appContext)
   }
@@ -57,7 +61,7 @@ object AzamDzikirAlarmScheduler {
   /** Native entitlement gate used immediately before every background playback. */
   fun isEntitlementActive(context: Context, now: Long = System.currentTimeMillis()): Boolean {
     val config = readConfig(context.applicationContext)
-    val expiresAt = config.optLong("proExpiresAt", 0L)
+    val expiresAt = AzamProEntitlement.expiresAt(context, config.optString("proProof"), config.optString("userId"), now)
     return config.optBoolean("enabled", false) && expiresAt > now
   }
 
@@ -75,7 +79,7 @@ object AzamDzikirAlarmScheduler {
     cancelScheduled(appContext)
     val config = readConfig(appContext)
     val now = System.currentTimeMillis()
-    val expiresAt = config.optLong("proExpiresAt", 0L)
+    val expiresAt = AzamProEntitlement.expiresAt(context, config.optString("proProof"), config.optString("userId"), now)
     if (!config.optBoolean("enabled", false) || expiresAt <= now) {
       disableExpiredConfig(appContext)
       return
@@ -89,7 +93,7 @@ object AzamDzikirAlarmScheduler {
       val id = alarm.optString("id", "").trim()
       if (id.isEmpty()) continue
       val trigger = nextTriggerMillis(alarm, now) ?: continue
-      if (trigger <= now) continue
+      if (trigger <= now || trigger >= expiresAt) continue
       schedule(alarmManager, trigger, pendingIntent(appContext, alarm, false))
       scheduled.add(id)
     }
@@ -104,6 +108,9 @@ object AzamDzikirAlarmScheduler {
     }
     val alarmManager = appContext.getSystemService(AlarmManager::class.java) ?: return
     val safeSeconds = seconds.coerceIn(1L, 24L * 60L * 60L)
+    val config = readConfig(appContext)
+    val expiry = AzamProEntitlement.expiresAt(appContext, config.optString("proProof"), config.optString("userId"))
+    if (System.currentTimeMillis() + safeSeconds * 1000L >= expiry) return
     val snoozeId = "$alarmId:snooze:${System.currentTimeMillis()}"
     val intent = Intent(appContext, AzamDzikirAlarmReceiver::class.java).apply {
       action = ACTION_PLAY
@@ -137,6 +144,9 @@ object AzamDzikirAlarmScheduler {
     if (alarm.optString("repeat", "once") == "once") return true
     val alarmManager = appContext.getSystemService(AlarmManager::class.java) ?: return true
     val next = nextTriggerMillis(alarm, now) ?: return true
+    val config = readConfig(appContext)
+    val expiry = AzamProEntitlement.expiresAt(appContext, config.optString("proProof"), config.optString("userId"), now)
+    if (next >= expiry) return true
     schedule(alarmManager, next, pendingIntent(appContext, alarm, false))
     return true
   }
