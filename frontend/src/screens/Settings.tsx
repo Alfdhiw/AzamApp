@@ -12,6 +12,7 @@ import { LANGUAGES, useI18n } from '@/src/i18n';
 import { hasPro, trialInfo } from '@/src/pro';
 import { selectBillingOffer } from '@/src/billing';
 import { billingText } from '@/src/billingText';
+import { prayerTutorialText } from '@/src/prayerTutorialText';
 import type { BillingPlan } from '../../modules/azam-billing/src';
 import { Avatar } from '@/src/components/Avatar';
 import { pauseAdhanPreview, playAdhanPreview, resumeAdhanPreview, stopAdhan, useAdhanPreviewState, type AdhanPreviewState } from '@/src/components/AdhanPlayer';
@@ -64,7 +65,8 @@ function ProfilePhoto() {
   </View>;
 }
 export function Settings() {
-  const { user, settings, updateSettings, setModal, go, setShowIntro, alarms, notify, notificationPermission, refreshNotificationPermission } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { t } = useI18n();
+  const { user, settings, updateSettings, setModal, go, setShowIntro, requestCheckinTutorial, alarms, notify, notificationPermission, refreshNotificationPermission } = useApp(); const s = useStyles(); const { colors } = useTheme(); const { t, lang } = useI18n();
+  const guideText = prayerTutorialText(lang);
   useEffect(() => { void refreshNotificationPermission(); }, [refreshNotificationPermission]);
   const gender = settings.gender === 'wanita' ? t('settings.female') : settings.gender === 'pria' ? t('settings.male') : t('settings.unset');
   const language = LANGUAGES.find(l => l.key === settings.language) || LANGUAGES[0];
@@ -187,6 +189,8 @@ export function Settings() {
     </Card></View>
     <View style={s.group}><Section title={t('settings.about')} /><Card style={s.groupCard}>
       <SettingRow testID="settings-guide-button" icon="play-circle-outline" title={t('settings.guide')} onPress={() => setShowIntro(true)} />
+      <SettingRow testID="settings-checkin-guide-button" icon="hand-left-outline" title={guideText.replay}
+        value={guideText.replayHint} onPress={requestCheckinTutorial} />
       <SettingRow testID="settings-privacy-button" icon="shield-checkmark-outline" title={t('settings.privacy')} onPress={() => setModal({ type: 'info', title: 'Privasi & sumber data', message: 'Azam menyimpan pengaturan, foto profil, dan catatan salat pada server untuk sesi Anda. Foto profil disimpan di penyimpanan terkelola dan hanya dapat dilihat oleh akun Anda. Koordinat dikirim ke AlAdhan untuk perhitungan jadwal; lokasi tidak dilacak di latar belakang. Al-Qur’an dan terjemahan Indonesia berasal dari EQuran.id. Login Google menggunakan Firebase dan session aplikasi dikelola oleh backend Azam. Rekaman suara custom hanya tersimpan di perangkat.\n\nPembayaran Pro diproses Google Play. Azam menyimpan identitas transaksi terenkripsi dan status langganan untuk verifikasi akses, bukan data kartu atau metode pembayaran. Langganan diperpanjang otomatis; kelola atau batalkan melalui Google Play.\n\nSuara azan: “Adhan wiki” dari Wikimedia Commons, lisensi CC BY-SA 3.0. Kalender Hijriah: perhitungan Umm al-Qura.' })} />
       <SettingRow testID="settings-version-button" icon="information-circle-outline" title={t('settings.version')} value={t('settings.versionSub')} onPress={() => setModal({ type: 'info', title: 'Tentang versi ini', message: 'Fitur yang tersedia: jadwal salat, suara azan, Al-Qur’an, kiblat, progress, alarm, suasana tenang, mode malam, foto profil, bahasa, widget native pada APK, dan pemblokir sistem Android dengan Accessibility Service. Pembelian Pro melalui Google Play hanya tersedia di Android native setelah layanan pembayaran diaktifkan. Suara premium tambahan, iklan, dan penghitung rakaat otomatis belum tersedia. Di web dan Expo Go, widget serta pemblokir tetap berupa preview/demonstrasi.' })} />
     </Card></View>

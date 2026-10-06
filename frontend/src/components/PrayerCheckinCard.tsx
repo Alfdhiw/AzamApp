@@ -7,9 +7,9 @@ import { Icon, T, Tap } from './ui';
 
 const ART_ASPECT_RATIO = 448 / 600;
 
-export function PrayerCheckinCard({ name, label, time, done, active, busy, size, onPress }: {
+export function PrayerCheckinCard({ name, label, time, done, active, busy, size, onPress, testID, accessibilityHint }: {
   name: string; label: string; time: string; done: boolean; active: boolean;
-  busy: boolean; size: number; onPress: () => void;
+  busy: boolean; size: number; onPress: () => void; testID?: string; accessibilityHint?: string;
 }) {
   const previousDone = useRef(done);
   const scale = useSharedValue(done ? 1 : 0);
@@ -32,9 +32,10 @@ export function PrayerCheckinCard({ name, label, time, done, active, busy, size,
   const timeSize = Math.min(16, size * 0.18);
   const labelSize = Math.min(14, size * 0.16);
   const badgeSize = Math.min(22, size * 0.24);
-  return <Tap testID={`prayer-checkin-${name.toLowerCase()}`} onPress={onPress} disabled={busy}
+  return <Tap testID={testID || `prayer-checkin-${name.toLowerCase()}`} onPress={onPress} disabled={busy}
     accessibilityRole="checkbox" accessibilityState={{ checked: done, disabled: busy }}
     accessibilityLabel={`${label}, ${time}, ${done ? 'sudah salat' : 'belum salat'}`}
+    accessibilityHint={accessibilityHint}
     style={[styles.card, { width: size, height: size / ART_ASPECT_RATIO }]}>
       <Image source={asset} resizeMode="contain" style={[StyleSheet.absoluteFill, styles.background]} accessible={false} />
       <View style={styles.copy} pointerEvents="none">

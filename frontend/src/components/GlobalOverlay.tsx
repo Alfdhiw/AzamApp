@@ -17,6 +17,8 @@ import { LANGUAGES, useI18n } from '@/src/i18n';
 import { api } from '@/src/api';
 import { formatDateKey } from '@/src/utils/dateKeys';
 import { isNativeWidgetAvailable } from '@/src/widgets/widgetData';
+import { PRAYER_TUTORIAL_MODAL } from '@/src/prayer-checkin-tutorial';
+import { PrayerCheckinTutorial } from './PrayerCheckinTutorial';
 
 const STRINGS_ID_MODAL: Record<string, true> = { location: true, notifications: true, 'alarm-form': true, success: true, 'share-verse': true, 'share-progress': true, 'share-badge': true, day: true, ambient: true, adhan: true, 'add-app': true, 'blocker-permission': true, 'widget-preview': true, 'rakaat-preview': true, logout: true, language: true, profile: true };
 
@@ -101,6 +103,9 @@ export function GlobalOverlay() {
   const isDemo = modal?.type === 'blocker' || modal?.type === 'alarm' || modal?.type === 'levelup';
   const modalTitle = modal ? (modal.title || (modal.type in STRINGS_ID_MODAL ? t(`modal.${modal.type}` as any) : '')) : '';
   if (!modal) return null;
+  if (modal.type === PRAYER_TUTORIAL_MODAL) return <PrayerCheckinTutorial key={modal.userId}
+    userId={modal.userId} prayers={modal.prayers} anchor={modal.anchor}
+    onClose={() => setModal((current: any) => current?.type === PRAYER_TUTORIAL_MODAL && current.userId === modal.userId ? null : current)} />;
   return <Modal key={modal.type} visible transparent={!isDemo} animationType="slide" onRequestClose={() => setModal(null)} statusBarTranslucent>
     <GestureHandlerRootView style={{ flex: 1 }}>{modal && (isDemo ? (modal.type === 'levelup' ? <LevelUpOverlay /> : <DemoOverlay key={modal.type} />) : <KeyboardAvoidingView style={s.modalRoot} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
       <Tap testID="modal-backdrop" onPress={() => setModal(null)} style={s.backdrop}><View /></Tap>

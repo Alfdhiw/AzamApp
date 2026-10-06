@@ -16,6 +16,7 @@ import { clearPendingPurchases, useBilling } from './billing';
 import { cancelAlarmNotifications, deviceTimezone } from './alarms';
 import { cancelSunnahNotifications } from './sunnah-notifications';
 import { getCustomAlarmAudioForAlarm, removeCustomAlarmAudio } from './custom-alarm-audio';
+import { PRAYER_TUTORIAL_MODAL } from './prayer-checkin-tutorial';
 
 export type ScreenName = 'home' | 'quran' | 'focus' | 'progress' | 'settings' | 'qibla' | 'achievements' | 'pro' | 'reader' | 'hajj' | 'alarms' | 'sunnah';
 export const MAIN_SCREENS: ScreenName[] = ['home', 'qibla', 'focus', 'quran', 'progress'];
@@ -40,6 +41,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [readerVerse, setReaderVerse] = useState<number | null>(null);
   const [toast, setToast] = useState('');
   const [modal, setModal] = useState<any>(null);
+  const [checkinTutorialRequest, setCheckinTutorialRequest] = useState<{ userId: string } | null>(null);
   const [now, setNow] = useState(new Date());
   const queryClient = useQueryClient();
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -108,6 +110,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if ((prefs || seenIntro) && !settingsRef.current?.onboarded && result.user?.user_id) {
       await persistSettings(result.user.user_id, { ...settingsRef.current, ...(prefs || {}), onboarded: true });
     }
+    setCheckinTutorialRequest(null);
+    setModal((current: any) => current?.type === PRAYER_TUTORIAL_MODAL ? null : current);
     setUser(result.user); setRouteStack([]); setScreen('home');
   }, [loadSettings, persistSettings]);
   const finishIntro = useCallback(async (prefs: any) => {
@@ -128,6 +132,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       });
       setOfflineUser(null); void storage.removeItem(USER_CACHE_KEY);
+      setCheckinTutorialRequest(null);
+      setModal((current: any) => current?.type === PRAYER_TUTORIAL_MODAL ? null : current);
       setUser(null); setSettings(null); setNotificationPermission('undetermined'); setBlockerSchedule([]); setPendingCheckins([]); setCheckinSyncState('idle'); settingsRef.current = null; queryClient.clear();
     });
     (async () => {
@@ -226,7 +232,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const departingUser = user?.user_id;
     // Capture the authorized logout request before invalidating local ownership.
     const remoteLogout = api('/auth/logout', {}).catch(() => {});
-    setToken(''); setUser(null); setSettings(null); settingsRef.current = null; setModal(null);
+    setToken(''); setUser(null); setSettings(null); settingsRef.current = null; setModal(null); setCheckinTutorialRequest(null);
     if (departingUser) { await clearProAccess(departingUser); await clearPendingPurchases(departingUser); }
     if (snoozeTimer.current) clearTimeout(snoozeTimer.current);
     if (departingUser) { try { await cancelAlarmNotifications(departingUser); } catch { /* Local cleanup continues even if notification APIs fail. */ } }
@@ -514,6 +520,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setRouteStack(routeStack.slice(0, -1));
     setScreen(target);
   }, [routeStack]);
+  const requestCheckinTutorial = useCallback(() => {
+    if (!user?.user_id) return;
+    setCheckinTutorialRequest({ userId: user.user_id });
+    go('home');
+  }, [go, user]);
   const read = (number: number, verse?: number) => { setSurah(number); setReaderVerse(verse ?? null); go('reader'); };
   const snooze = () => {
     if (snoozeTimer.current) clearTimeout(snoozeTimer.current);
@@ -526,7 +537,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   return <Context.Provider value={{ user, setUser, loading, authError, guest, google, linkGoogle, logout, settings: visibleSettings,
     proAccess: proAccess.entitlement, proAccessLoaded: proAccess.loaded, refreshProStatus: proAccess.refresh, billing,
     updateSettings, updateReadingProgress, syncOffline, pendingCheckins, checkinSyncState, notificationPermission, refreshNotificationPermission, screen, go, goBack, routeStack, surah, readerVerse, read, introDone, showIntro, setShowIntro, finishIntro,
-    toast, notify, modal, setModal, now, day, localMinute, month, setMonth, events, progress, prayers, tomorrowPrayers, daily, checkin, checking, snooze, alarms, saveAlarm, removeAlarm,
+    toast, notify, modal, setModal, checkinTutorialRequest, setCheckinTutorialRequest, requestCheckinTutorial,
+    now, day, localMinute, month, setMonth, events, progress, prayers, tomorrowPrayers, daily, checkin, checking, snooze, alarms, saveAlarm, removeAlarm,
     blockerSchedule, blockerScheduleLoading, blockerScheduleLoaded }}>{children}</Context.Provider>;
 }
 export const useApp = () => useContext(Context);

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Image, ImageBackground, ScrollView, View, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { FadeInDown } from 'react-native-reanimated';
@@ -15,8 +15,10 @@ import { useI18n } from '@/src/i18n';
 import { PulseFlame, SkyLife } from '@/src/components/SkyLife';
 import { StreakNudge } from '@/src/components/StreakNudge';
 import { describeRepeat, showTime, soonest, untilText } from '@/src/alarms';
+import { usePrayerCheckinTutorial } from '@/src/usePrayerCheckinTutorial';
+import type { TutorialPrayer } from '@/src/prayer-checkin-tutorial';
 
-export function Home() {
+export function Home({ tutorialReady = true }: { tutorialReady?: boolean }) {
   const { settings, user, go, prayers, tomorrowPrayers, progress, daily, now, setModal, checkin, checking, read, alarms, events } = useApp();
   const { t, prayer, locale } = useI18n();
   const nextEvent = (events.data || []).find((e: any) => e.days_until >= 0);
@@ -24,6 +26,13 @@ export function Home() {
   const s = useStyles(); const { colors } = useTheme(); const [heroSize, setHeroSize] = useState({ w: 0, h: 0 });
   const { width: windowWidth } = useWindowDimensions();
   const [prayerRowWidth, setPrayerRowWidth] = useState(0);
+  const prayerRow = useRef<View>(null);
+  const scroll = useRef<ScrollView>(null);
+  const scrollOffset = useRef(0);
+  const tutorialSchedule = useMemo<TutorialPrayer[]>(() => (prayers.data?.prayers || [])
+    .map((p: TutorialPrayer) => ({ name: p.name, time: p.time })), [prayers.data?.prayers]);
+  usePrayerCheckinTutorial({ ready: tutorialReady && !prayers.isLoading, schedule: tutorialSchedule,
+    row: prayerRow, scroll, scrollOffset, rowWidth: prayerRowWidth });
   const availableWidth = prayerRowWidth || Math.max(1, windowWidth - 44);
   // Reserve exactly five equal slots. Compact gaps keep all prayers on one line
   // even on small phones; the cap prevents oversized cards on tablets/landscape.
@@ -54,7 +63,8 @@ export function Home() {
       <View style={s.headerRight}><Tap testID="home-location-button" style={s.location} onPress={() => setModal({ type: 'location' })}><Icon name="location" size={13} color={colors.brandTertiary} /><T numberOfLines={1} size={12} weight="600" style={{ maxWidth: 72 }}>{settings.city}</T><Icon name="chevron-down" size={12} color={colors.muted} /></Tap>
       <Tap testID="home-settings-button" style={s.settings} onPress={() => go('settings')}><Icon name="settings-outline" size={20} /></Tap></View>
     </View>
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={s.content}>
+    <ScrollView ref={scroll} showsVerticalScrollIndicator={false} contentContainerStyle={s.content}
+      onScroll={event => { scrollOffset.current = event.nativeEvent.contentOffset.y; }} scrollEventThrottle={32}>
       <Animated.View entering={FadeInDown.duration(500)} style={s.contentInner}>
         <View style={s.greeting}><View style={{ flex: 1, gap: 2 }}><T size={13} muted numberOfLines={1} testID="home-greet-line">{greet}, {salutation}{firstName ? ` ${firstName}` : ''}</T><T size={26} weight="800" testID="home-greeting" style={s.greetingTitle} numberOfLines={1} adjustsFontSizeToFit>{t('home.salam')} ✨</T></View>
           <Tap testID="home-streak-button" onPress={() => go('progress')} style={s.streak}><LinearGradient colors={[colors.gold, colors.warning]} style={s.streakBg} /><PulseFlame size={18} color={colors.goldInk} /><T weight="800" color={colors.goldInk}>{progress.data?.streak ?? 0}</T><T size={10} weight="600" color={colors.goldInk}>{t('common.days')}</T></Tap></View>
@@ -71,7 +81,7 @@ export function Home() {
           </View>
         </View>
         <View style={s.prayerSection}><View style={s.rowBetween}><T size={15} weight="700">{t('home.today')}</T><T testID="today-prayer-count" size={11} muted>{t('home.doneOf', { n: complete.length })}</T></View>
-          <View testID="today-prayer-row" style={[s.prayerRow, { gap: prayerGap }]} onLayout={event => setPrayerRowWidth(event.nativeEvent.layout.width)}>{list.map((p: any) => {
+          <View ref={prayerRow} collapsable={false} testID="today-prayer-row" style={[s.prayerRow, { gap: prayerGap }]} onLayout={event => setPrayerRowWidth(event.nativeEvent.layout.width)}>{list.map((p: any) => {
             const done = complete.includes(p.name); const active = !isTomorrow && next?.name === p.name;
             return <PrayerCheckinCard key={p.name} name={p.name} label={prayer(p.name)} time={p.time}
               done={done} active={active} busy={checking} size={prayerCardSize} onPress={() => { void checkin(p.name); }} />;

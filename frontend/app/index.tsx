@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, I18nManager, Platform, View, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import * as Linking from 'expo-linking';
@@ -43,6 +43,7 @@ export default function Index() {
   const { user, loading, settings, screen, go, goBack, routeStack, modal, setModal, introDone, showIntro } = useApp(); const { colors, scheme } = useTheme(); const s = useStyles(); const { t } = useI18n();
   const { width: windowWidth } = useWindowDimensions();
   const checkedPowerGuide = useRef(false);
+  const [powerGuideReady, setPowerGuideReady] = useState(() => Platform.OS !== 'android' || !isNativeBlockerModuleAvailable());
   useEffect(() => {
     if (Platform.OS === 'web') return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -53,17 +54,23 @@ export default function Index() {
     return () => subscription.remove();
   }, [goBack, modal, routeStack.length, setModal]);
   const tabScreen = TABS.some(tab => tab.key === screen);
-  const screens: Record<ScreenName, React.ReactNode> = { home: <Home />, quran: <Quran />, focus: <Focus />, progress: <Progress />, reader: <Reader />, qibla: <Qibla />, achievements: <Achievements />, settings: <Settings />, pro: <Pro />, hajj: <Hajj />, alarms: <Alarms />, sunnah: <SunnahScreen /> };
+  const screens: Record<ScreenName, React.ReactNode> = { home: <Home tutorialReady={powerGuideReady} />, quran: <Quran />, focus: <Focus />, progress: <Progress />, reader: <Reader />, qibla: <Qibla />, achievements: <Achievements />, settings: <Settings />, pro: <Pro />, hajj: <Hajj />, alarms: <Alarms />, sunnah: <SunnahScreen /> };
   const needsIntro = showIntro || (!user && introDone === false) || (!!user && settings && !settings.onboarded);
   useEffect(() => {
     if (Platform.OS !== 'android' || !isNativeBlockerModuleAvailable() || needsIntro || !user?.user_id || !settings?.onboarded || modal || checkedPowerGuide.current) return;
     checkedPowerGuide.current = true;
+    let cancelled = false;
+    let settled = false;
     void (async () => {
       const shown = await storage.getItem(ANDROID_POWER_GUIDE_KEY, false);
+      if (cancelled) return;
+      settled = true;
+      setPowerGuideReady(true);
       if (shown) return;
-      await storage.setItem(ANDROID_POWER_GUIDE_KEY, true);
-      setModal({ type: 'info', title: t('settings.powerGuideTitle'), message: t('settings.powerGuideMessage'), actionTitle: t('settings.powerGuideAction'), action: () => Linking.openSettings() });
+      setModal((current: any) => current || { type: 'info', title: t('settings.powerGuideTitle'), message: t('settings.powerGuideMessage'), actionTitle: t('settings.powerGuideAction'), action: () => Linking.openSettings() });
+      void storage.setItem(ANDROID_POWER_GUIDE_KEY, true);
     })();
+    return () => { cancelled = true; if (!settled) checkedPowerGuide.current = false; };
   }, [modal, needsIntro, settings?.onboarded, setModal, t, user?.user_id]);
   const tabSwipeGesture = useMemo(() => {
     const currentIndex = TABS.findIndex(tab => tab.key === screen);
