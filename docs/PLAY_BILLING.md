@@ -21,6 +21,8 @@ Pergantian base plan memakai `WITHOUT_PRORATION`: akses paket baru mengikuti has
 
 ## Secret dan kunci
 
+Untuk persiapan project `azamapp-f262c` dan backend `https://azam-app-tau.vercel.app`, ikuti [PLAY_BILLING_SETUP.md](PLAY_BILLING_SETUP.md). Utility `backend/scripts/setup_play_billing.py` menyiapkan kunci secara idempotent, mengimpor JSON service account, dan memeriksa konfigurasi; `check --online` membaca katalog Google Play tanpa transaksi. Script `backend/scripts/setup_play_cloud.sh` dapat dijalankan di Cloud Shell untuk menyiapkan Pub/Sub/Scheduler dengan identitas terpisah. Membuat env lokal belum berarti kredensial telah terpasang di Vercel/EAS atau resource Cloud sudah tersedia.
+
 Konfigurasikan melalui secret deployment, jangan commit ke Git atau memasukkan private key ke EAS/APK:
 
 - `PLAY_SERVICE_ACCOUNT_JSON`: JSON service account khusus dengan scope Android Publisher dan akses minimum di Play Console untuk melihat/mengelola pesanan serta langganan aplikasi ini.
