@@ -238,6 +238,37 @@ def test_failed_ack_is_persisted_and_retried(service):
     assert service.db.play_subscriptions.rows[0]['ack_pending'] is False
 
 
+@pytest.mark.parametrize('plan', ['monthly', 'annual'])
+def test_checkout_and_acknowledgement_work_without_background_callbacks(service, monkeypatch, plan):
+    for name in ('PLAY_RTDN_AUDIENCE', 'PLAY_RTDN_SERVICE_ACCOUNT_EMAIL',
+                 'PLAY_SCHEDULER_AUDIENCE', 'PLAY_SCHEDULER_SERVICE_ACCOUNT_EMAIL'):
+        monkeypatch.delenv(name, raising=False)
+    service.play.get.return_value = purchase(plan=plan)
+    service.play.get.return_value['acknowledgementState'] = 'ACKNOWLEDGEMENT_STATE_PENDING'
+    alice = service.db.users.rows[0]
+    prepared = asyncio.run(service.prepare(alice, plan))
+    assert prepared['base_plan_id'] == plan
+    result = asyncio.run(service.verify('license-test-token', alice))
+    assert result['active'] and result['plan'] == plan and result['offline_proof']
+    service.play.get.assert_awaited_once_with('license-test-token')
+    service.play.acknowledge.assert_awaited_once_with('license-test-token')
+    assert service.db.play_subscriptions.rows[0]['ack_pending'] is False
+    assert service.db.play_events.rows == []
+
+
+def test_restore_verification_retries_ack_without_scheduler(service):
+    service.play.get.return_value['acknowledgementState'] = 'ACKNOWLEDGEMENT_STATE_PENDING'
+    service.play.acknowledge.side_effect = HTTPException(503, 'temporary')
+    alice = service.db.users.rows[0]
+    asyncio.run(service.verify('license-test-token', alice))
+    assert service.db.play_subscriptions.rows[0]['ack_pending'] is True
+    service.play.acknowledge.side_effect = None
+    result = asyncio.run(service.verify('license-test-token', alice))
+    assert result['active'] and len(service.db.play_subscriptions.rows) == 1
+    assert service.db.play_subscriptions.rows[0]['ack_pending'] is False
+    assert service.play.get.await_count == 2 and service.play.acknowledge.await_count == 2
+
+
 def test_plan_change_supersedes_old_purchase(service):
     async def scenario():
         await service.verify('old', service.db.users.rows[0])

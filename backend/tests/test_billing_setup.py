@@ -83,6 +83,78 @@ def test_invalid_callback_origin_rejected(tmp_path, url):
         setup.prepare(tmp_path, 'azamapp-f262c', url)
 
 
+@pytest.fixture
+def checkout_configuration(tmp_path, monkeypatch):
+    for name in (*setup.VARIABLES, setup.PUBLIC_KEY):
+        monkeypatch.delenv(name, raising=False)
+    key = setup.rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(setup.serialization.Encoding.PEM, setup.serialization.PrivateFormat.PKCS8,
+                            setup.serialization.NoEncryption()).decode()
+    account_file = tmp_path / 'account.json'
+    account_file.write_text(json.dumps({
+        'type': 'service_account', 'project_id': 'azam-play-billing',
+        'client_email': 'azam-play-billing@azam-play-billing.iam.gserviceaccount.com',
+        'token_uri': 'https://oauth2.googleapis.com/token', 'private_key': pem,
+    }), encoding='utf-8')
+    setup.prepare(tmp_path, 'azam-play-billing', 'https://azam-app-tau.vercel.app', account_file)
+    # Callback configuration is optional for initial checkout testing, not for full setup.
+    for name in setup.VARIABLES[5:]:
+        set_key(str(tmp_path / 'backend/.env'), name, '')
+    return tmp_path
+
+
+def test_checkout_only_does_not_require_callbacks_or_change_files(checkout_configuration):
+    root = checkout_configuration
+    paths = (root / 'backend/.env', root / 'frontend/.env', root / 'secrets/play-billing/backend-billing.env')
+    before = {path: path.read_bytes() for path in paths}
+    result = setup.check(root, checkout_only=True)
+    assert result['validation_scope'] == 'checkout_only'
+    assert result['checkout_config_ready'] and result['required_config_ready']
+    assert not result['local_config_ready'] and not result['background_callback_config_ready']
+    assert not result['checkout_enabled'] and not result['google_access_verified']
+    assert {path: path.read_bytes() for path in paths} == before
+
+
+def test_default_check_still_requires_callback_configuration(checkout_configuration, monkeypatch):
+    online = []
+    monkeypatch.setattr(setup, 'check_google', lambda config: online.append(True))
+    result = setup.check(checkout_configuration, online=True)
+    assert result['validation_scope'] == 'full'
+    assert not result['required_config_ready'] and result['checkout_config_ready']
+    assert result['online_check'] == 'skipped_until_local_config_ready'
+    assert not online
+
+
+@pytest.mark.parametrize('products_ready', [True, False])
+def test_checkout_only_cli_checks_real_catalog_readiness(checkout_configuration, monkeypatch, capsys, products_ready):
+    calls = []
+    def online(config):
+        calls.append(config)
+        return {'google_access_verified': True, 'products_ready': products_ready}
+    monkeypatch.setattr(setup, 'ROOT', checkout_configuration)
+    monkeypatch.setattr(setup, 'check_google', online)
+    monkeypatch.setattr(setup.sys, 'argv', ['setup_play_billing.py', 'check', '--checkout-only', '--online'])
+    assert setup.main() == (0 if products_ready else 2)
+    result = json.loads(capsys.readouterr().out)
+    assert len(calls) == 1 and result['products_ready'] is products_ready
+    assert result['required_config_ready'] and not result['background_callback_config_ready']
+    assert not result['checkout_enabled']
+    assert 'private_key' not in json.dumps(result)
+
+
+@pytest.mark.parametrize('name', [
+    'PLAY_ACCOUNT_HMAC_KEY', 'PLAY_TOKEN_ENCRYPTION_KEY', 'PRO_OFFLINE_PRIVATE_KEY',
+    'PLAY_SERVICE_ACCOUNT_JSON', setup.PUBLIC_KEY,
+])
+def test_checkout_only_still_rejects_missing_core_credentials(checkout_configuration, monkeypatch, name):
+    monkeypatch.setenv(name, '')
+    monkeypatch.setattr(setup, 'check_google', lambda config: pytest.fail('Invalid configuration must not contact Google'))
+    result = setup.check(checkout_configuration, online=True, checkout_only=True)
+    assert not result['checkout_config_ready'] and not result['required_config_ready']
+    assert result['checks'][name] == 'missing_or_invalid'
+    assert not result['google_access_verified']
+
+
 def test_google_check_uses_official_catalog_paths_and_indonesia_trial(monkeypatch):
     calls = []
     class Session:

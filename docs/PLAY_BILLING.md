@@ -2,6 +2,8 @@
 
 Kode checkout Android, verifikasi backend, RTDN, rekonsiliasi, dan bukti akses offline sudah tersedia. **Ini bukan aktivasi penjualan:** produk Console, secret backend, public key APK, serta pengujian transaksi masih harus disiapkan. Jangan mengaktifkan penjualan publik sebelum checklist pengujian selesai.
 
+Untuk fase percobaan saat ini, pengguna memilih [uji checkout tanpa RTDN/Scheduler](PLAY_BILLING_TESTING.md). Layanan background dan penautan Cloud Billing ditunda; verifikasi server, acknowledgement, serta pemeriksaan akun tetap digunakan. Jalur ini bukan pengganti setup lifecycle lengkap untuk produksi.
+
 ## Paket dan Console
 
 Package tetap `com.emergent.qurandaily.fst79v`. Kredensial Play Developer API **berbeda** dari Firebase `google-services.json`.
@@ -21,7 +23,7 @@ Pergantian base plan memakai `WITHOUT_PRORATION`: akses paket baru mengikuti has
 
 ## Secret dan kunci
 
-Untuk persiapan project `azamapp-f262c` dan backend `https://azam-app-tau.vercel.app`, ikuti [PLAY_BILLING_SETUP.md](PLAY_BILLING_SETUP.md). Utility `backend/scripts/setup_play_billing.py` menyiapkan kunci secara idempotent, mengimpor JSON service account, dan memeriksa konfigurasi; `check --online` membaca katalog Google Play tanpa transaksi. Script `backend/scripts/setup_play_cloud.sh` dapat dijalankan di Cloud Shell untuk menyiapkan Pub/Sub/Scheduler dengan identitas terpisah. Membuat env lokal belum berarti kredensial telah terpasang di Vercel/EAS atau resource Cloud sudah tersedia.
+Untuk persiapan project pembayaran `azam-play-billing` dan backend `https://azam-app-tau.vercel.app`, ikuti [PLAY_BILLING_SETUP.md](PLAY_BILLING_SETUP.md). Verifier Play dan callback RTDN/Scheduler menggunakan project pembayaran yang sama; project Firebase `azamapp-f262c` tidak berubah. Utility `backend/scripts/setup_play_billing.py` menyiapkan kunci secara idempotent, mengimpor JSON service account, dan memeriksa konfigurasi; `check --online` membaca katalog Google Play tanpa transaksi. Script `backend/scripts/setup_play_cloud.sh` dapat dijalankan di Cloud Shell untuk menyiapkan Pub/Sub/Scheduler dengan identitas terpisah. Membuat env lokal belum berarti kredensial telah terpasang di Vercel/EAS atau resource Cloud sudah tersedia.
 
 Konfigurasikan melalui secret deployment, jangan commit ke Git atau memasukkan private key ke EAS/APK:
 
@@ -102,7 +104,7 @@ Untuk memeriksa isi arsip sebelum build, jalankan dari frontend: `npx eas-cli@la
 Pada sesi implementasi: 52 tes backend (billing dan Firebase auth), 17 tes frontend, dan 6 tes clock guard native lokal lulus; TypeScript, Expo config, dan lint file pembayaran lulus. Pemeriksaan kompilasi API Kotlin terbatas juga lulus. Full Expo lint masih memiliki error komponen lama `StreakNudge`/`ui`, dan full pytest lama masih menghubungi server eksternal dengan error TLS. Jangan menyatakan seluruh suite, full build Android, atau checkout perangkat sudah lulus.
 
 1. Deploy backend kompatibel terlebih dahulu dengan penjualan mati. Tidak perlu migrasi destruktif; startup membuat index baru. Pastikan Mongo mengizinkan pembuatan index.
-2. Lengkapi produk/kunci/RTDN/Scheduler, lalu aktifkan billing hanya untuk lingkungan pengujian.
+2. Lengkapi produk/kunci dan license tester. Untuk uji checkout awal, RTDN/Scheduler dapat ditunda sesuai [PLAY_BILLING_TESTING.md](PLAY_BILLING_TESTING.md); keduanya wajib diselesaikan sebelum penjualan publik. Sakelar billing bukan pembatas license tester: aktifkan hanya pada lingkungan/distribusi pengujian yang terkontrol.
 3. Tambahkan akun **license testers** di Play Console. Anggota internal track saja tidak otomatis menerima pembelian gratis.
 4. Bangun AAB baru: `npx eas-cli build --platform android --profile play`. Kode saat ini versionCode 3; pastikan selalu lebih tinggi dari versi yang telah diunggah.
 5. Instal dari internal track menggunakan akun tester yang benar, bukan Expo Go. Pastikan checkout bertanda transaksi uji sebelum melanjutkan.

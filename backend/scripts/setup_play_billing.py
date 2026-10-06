@@ -2,6 +2,7 @@
 
 Generated secret files are intentionally outside backend/frontend source folders.
 Repeated preparation preserves existing keys. Use --online for read-only Play checks.
+Use check --checkout-only for initial license-tester checks without RTDN/Scheduler.
 """
 from __future__ import annotations
 
@@ -148,7 +149,7 @@ def prepare(root, project, url, account_file=None):
             'scheduler_endpoint': values['PLAY_SCHEDULER_AUDIENCE']}
 
 
-def check(root, online=False):
+def check(root, online=False, checkout_only=False):
     config = read_env(root / 'backend/.env')
     config.update({name: os.environ[name] for name in VARIABLES if name in os.environ})
     frontend = read_env(root / 'frontend/.env')
@@ -178,6 +179,7 @@ def check(root, online=False):
     validate('PRO_OFFLINE_PRIVATE_KEY', lambda: private_key(config.get('PRO_OFFLINE_PRIVATE_KEY', '')))
     validate('PLAY_SERVICE_ACCOUNT_JSON', lambda: credentials(config.get('PLAY_SERVICE_ACCOUNT_JSON', '')))
     validate(PUBLIC_KEY, check_public)
+    checkout_ready = all(value == 'ok' for value in checks.values())
     for prefix, path in [('PLAY_RTDN', '/api/billing/google-play/rtdn'), ('PLAY_SCHEDULER', '/api/billing/reconcile')]:
         def check_callback(prefix=prefix, path=path):
             audience = config.get(f'{prefix}_AUDIENCE', '')
@@ -188,14 +190,20 @@ def check(root, online=False):
                                 config.get(f'{prefix}_SERVICE_ACCOUNT_EMAIL', '')):
                 raise ValueError('Invalid callback service account')
         validate(prefix, check_callback)
-    result = {'local_config_ready': all(value == 'ok' for value in checks.values()),
+    callbacks_ready = all(checks[prefix] == 'ok' for prefix in ('PLAY_RTDN', 'PLAY_SCHEDULER'))
+    local_ready = checkout_ready and callbacks_ready
+    result = {'local_config_ready': local_ready,
+              'checkout_config_ready': checkout_ready,
+              'background_callback_config_ready': callbacks_ready,
+              'validation_scope': 'checkout_only' if checkout_only else 'full',
+              'required_config_ready': checkout_ready if checkout_only else local_ready,
               'checkout_enabled': config.get('PLAY_BILLING_ENABLED', '').lower() == 'true',
               'checks': checks, 'google_access_verified': False}
     if checks['PLAY_SERVICE_ACCOUNT_JSON'] == 'ok':
         info = json.loads(config['PLAY_SERVICE_ACCOUNT_JSON'])
         result['verifier_project_id'] = info['project_id']
         result['verifier_service_account_email'] = info['client_email']
-    if online and result['local_config_ready']:
+    if online and result['required_config_ready']:
         result.update(check_google(config))
     elif online:
         result['online_check'] = 'skipped_until_local_config_ready'
@@ -267,14 +275,17 @@ def main():
     setup.add_argument('--service-account', type=Path)
     inspect = commands.add_parser('check', help='Report readiness without displaying secret values.')
     inspect.add_argument('--online', action='store_true', help='Read product/offer configuration from Google Play.')
+    inspect.add_argument('--checkout-only', action='store_true',
+                         help='Validate checkout prerequisites only; RTDN/Scheduler remain unverified. '
+                              'Does not enable checkout or make purchases free.')
     args = parser.parse_args()
     try:
         if args.command == 'prepare':
             result = prepare(ROOT, args.project_id, args.backend_url, args.service_account)
             code = 0
         else:
-            result = check(ROOT, args.online)
-            code = 0 if result['local_config_ready'] and (not args.online or result.get('products_ready')) else 2
+            result = check(ROOT, args.online, args.checkout_only)
+            code = 0 if result['required_config_ready'] and (not args.online or result.get('products_ready')) else 2
         print(json.dumps(result, indent=2))
         return code
     except Exception:
