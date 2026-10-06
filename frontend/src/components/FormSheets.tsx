@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, Platform, ScrollView, TextInput, View } from 'react-native';
+import { Platform, ScrollView, TextInput, View } from 'react-native';
 import * as Location from 'expo-location';
 import { RecordingPresets, requestRecordingPermissionsAsync, useAudioPlayer, useAudioPlayerStatus, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
 import { useApp } from '@/src/AppContext';
@@ -11,7 +11,9 @@ import { getDzikirSpeechStatus, speakDzikir, stopDzikir } from '@/src/dzikir-aud
 import { cancelPrayerNotifications } from './PrayerNotifications';
 import { Button, Card, Icon, T, Tap } from './ui';
 import { blocker } from '@/src/blocker';
+import { AccessibilityPermissionGuide } from './AccessibilityPermissionGuide';
 import { assignCustomAlarmAudio, createCustomAlarmAudio, deleteCustomAlarmAudio, listCustomAlarmAudios, MAX_CUSTOM_ALARM_AUDIOS, type CustomAlarmAudio, getCustomAlarmAudioForAlarm, updateCustomAlarmAudio } from '@/src/custom-alarm-audio';
+export { InstalledAppPicker as AddAppSheet } from './InstalledAppPicker';
 
 export const CITIES = [
   { name: 'Jakarta', lat: -6.2088, lon: 106.8456 }, { name: 'Bandung', lat: -6.9175, lon: 107.6191 },
@@ -283,42 +285,14 @@ export function BlockerPermissionSheet() {
     <View style={s.centerIcon}><Icon name="shield-checkmark-outline" size={42} color={colors.brandPrimary} /></View>
     <T size={16} weight="700" style={s.center}>Aktifkan pemblokiran sistem</T>
     <T size={13} muted style={s.center}>Azam membutuhkan izin Aksesibilitas untuk mendeteksi aplikasi yang sedang dibuka dan menampilkan layar jeda di atasnya. Azam tidak membaca isi layar atau mengetik untukmu.</T>
+    <AccessibilityPermissionGuide />
     {status && !status.supported ? <T size={12} color={colors.error} style={s.center}>Fitur ini tersedia di APK Android hasil EAS, bukan Expo Go.</T> : <Button testID="blocker-open-accessibility-button" title="Buka Pengaturan Aksesibilitas" icon="settings-outline" loading={!status} onPress={openSettings} />}
     <Button testID="blocker-permission-cancel-button" title="Nanti saja" variant="secondary" onPress={() => setModal(null)} />
-  </View>;
-}
-export function AddAppSheet() {
-  const { settings, updateSettings, setModal, notify, modal } = useApp(); const s = useStyles(); const { colors } = useTheme();
-  const [name, setName] = useState(''); const [category, setCategory] = useState(modal?.category || 'Sosmed'); const [installed, setInstalled] = useState<any[] | null>(null); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
-  const add = async (label: string, pkg = '') => {
-    const trimmed = label.trim(); if (!trimmed) { setError('Tulis nama aplikasinya dulu.'); return; }
-    if ([...(settings.custom_apps || []).map((a: any) => a.name.toLowerCase())].includes(trimmed.toLowerCase())) { setError('Aplikasi ini sudah ada di daftar.'); return; }
-    if (Platform.OS === 'android' && !pkg) { setError('Pilih aplikasi dari daftar terpasang agar pemblokiran sistem dapat mengenali package aplikasi.'); return; }
-    const blockedPackages = Array.isArray(settings.blocked_packages) ? settings.blocked_packages : [];
-    if (await updateSettings({ custom_apps: [...(settings.custom_apps || []), { name: trimmed, category, package: pkg }], blocked_apps: [...settings.blocked_apps, trimmed], blocked_packages: pkg ? [...new Set([...blockedPackages, pkg])] : blockedPackages })) { setModal(null); notify(`${trimmed} ditambahkan dan diblokir saat azan.`); }
-  };
-  const loadInstalled = async () => {
-    setBusy(true); setError('');
-    try {
-      const kit = require('react-native-launcher-kit'); // eslint-disable-line @typescript-eslint/no-require-imports
-      const apps = await kit.InstalledApps.getSortedApps();
-      setInstalled(apps.filter((a: any) => a.label && a.packageName !== 'com.emergent.qurandaily.fst79v'));
-    } catch { setError('Daftar aplikasi terpasang hanya tersedia di build Android (bukan Expo Go). Tambahkan secara manual di atas.'); } finally { setBusy(false); }
-  };
-  return <View style={s.body}><T muted size={12}>Pilih aplikasi mana pun di ponselmu yang ingin dijeda saat azan — sosmed, game, belanja, atau lainnya.</T>
-    <View style={s.field}><T size={12} weight="600">Nama aplikasi</T><TextInput testID="add-app-name-input" style={s.input} value={name} onChangeText={setName} maxLength={60} placeholder="mis. WhatsApp, Mobile Legends, Shopee" placeholderTextColor={colors.muted} /></View>
-    <T size={12} weight="600">Kategori</T><View style={s.wrapChips}>{APP_CATEGORIES.map(item => <Tap key={item.key} testID={`add-app-category-${item.key.toLowerCase()}`} style={[s.chip, { flexDirection: 'row', gap: 6 }, category === item.key && s.chipActive]} onPress={() => setCategory(item.key)}><Icon name={item.icon} size={14} color={category === item.key ? colors.onBrandPrimary : colors.onSurfaceTertiary} /><T size={12} weight="600" color={category === item.key ? colors.onBrandPrimary : colors.onSurfaceTertiary}>{item.key}</T></Tap>)}</View>
-    {error !== '' && <T testID="add-app-error" size={12} color={colors.error}>{error}</T>}
-    <Button testID="add-app-save-button" title="Tambahkan & blokir" icon="add-circle-outline" onPress={() => add(name)} />
-    {Platform.OS === 'android' && <Button testID="add-app-installed-button" title="Pilih dari aplikasi terpasang" icon="phone-portrait-outline" variant="secondary" loading={busy} onPress={loadInstalled} />}
-    {installed && installed.slice(0, 80).map((app: any) => <Tap key={app.packageName} testID={`installed-app-${app.packageName}`} onPress={() => add(app.label, app.packageName)} style={s.appRow}>{app.icon ? <Image source={{ uri: `data:image/png;base64,${app.icon}` }} style={s.appIcon} /> : <View style={s.appIcon}><Icon name="apps-outline" size={20} color={colors.onBrandSecondary} /></View>}<T size={14} weight="600" style={{ flex: 1 }}>{app.label}</T><Icon name="add-circle-outline" size={20} color={colors.brandPrimary} /></Tap>)}
-    <T size={10} muted>{Platform.OS === 'android' ? 'Aplikasi pilihan akan dicegat di seluruh sistem setelah izin Aksesibilitas diaktifkan.' : 'Di web, jeda hanya ditampilkan sebagai demonstrasi di dalam Azam.'}</T>
   </View>;
 }
 const useStyles = makeStyles(c => ({
   body: { gap: 18 }, info: { backgroundColor: c.brandSecondary, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16 }, chipRow: { height: 56, flexShrink: 0, marginVertical: -9 }, chips: { gap: 8, alignItems: 'center', paddingHorizontal: 0 }, chip: { height: 36, flexShrink: 0, paddingHorizontal: 15, borderWidth: 1, borderColor: c.border, backgroundColor: c.glass, justifyContent: 'center', alignItems: 'center', borderRadius: 12 }, chipActive: { backgroundColor: c.brandPrimary, borderColor: c.brandPrimary }, customChip: { minHeight: 38, flexShrink: 0, paddingHorizontal: 13, borderWidth: 1, borderStyle: 'dashed', borderColor: c.brandTertiary, backgroundColor: c.brandSecondary, justifyContent: 'center', alignItems: 'center', borderRadius: 19, flexDirection: 'row', gap: 6 }, customChipActive: { backgroundColor: c.brandTertiary, borderColor: c.brandTertiary }, wrapChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   field: { gap: 8 }, input: { borderWidth: 1, borderColor: c.borderStrong, borderRadius: 15, height: 51, paddingHorizontal: 15, fontFamily: fontFor('500'), fontSize: 14, color: c.onSurface, backgroundColor: c.surface, outlineWidth: 0 }, twoFields: { flexDirection: 'row', gap: 12 }, flexField: { flex: 1, gap: 8 }, center: { textAlign: 'center' }, centerIcon: { width: 90, height: 90, borderRadius: 30, backgroundColor: c.brandSecondary, alignItems: 'center', justifyContent: 'center', alignSelf: 'center', marginVertical: 10 },
-  appRow: { flexDirection: 'row', alignItems: 'center', gap: 13, minHeight: 60, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: c.border }, appIcon: { width: 42, height: 42, borderRadius: 13, justifyContent: 'center', alignItems: 'center', backgroundColor: c.brandSecondary },
   timeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12 }, wheel: { width: 96, height: ITEM_H * 3, borderRadius: 20, backgroundColor: c.glass, borderWidth: 1, borderColor: c.border, overflow: 'hidden' }, wheelHighlight: { position: 'absolute', top: ITEM_H, left: 6, right: 6, height: ITEM_H, borderRadius: 14, backgroundColor: c.brandSecondary, borderWidth: 1, borderColor: c.brandTertiary }, wheelItem: { height: ITEM_H, alignItems: 'center', justifyContent: 'center' },
   segment: { flexDirection: 'row', gap: 8 }, segmentItem: { flex: 1, height: 44, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1, borderColor: c.border, backgroundColor: c.glass },
   dateRow: { height: 72, flexShrink: 0 }, dateChip: { width: 62, height: 68, flexShrink: 0, borderRadius: 16, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: c.border, backgroundColor: c.glass },

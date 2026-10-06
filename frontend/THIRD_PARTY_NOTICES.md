@@ -1,5 +1,14 @@
 # Third-Party Notices
 
+## Asal-usul ilustrasi panduan Aksesibilitas
+
+Lima gambar dalam `assets/images/accessibility-guide/` dibuat dengan tool bawaan
+imagegen pada 6 Oktober 2026 untuk menjelaskan izin pemblokir Azam. Gambar adalah
+ilustrasi AI, bukan screenshot perangkat pengguna atau materi resmi Google/Android.
+Tidak menggunakan data pribadi atau screenshot pihak lain. Prompt final dan
+penggunaan aset didokumentasikan pada `assets/images/accessibility-guide/README.md`.
+Catatan ini mencatat asal-usul aset dan tidak menetapkan lisensi pihak ketiga baru.
+
 ## Adhan wiki
 
 Azam menggunakan audio adzan berikut:

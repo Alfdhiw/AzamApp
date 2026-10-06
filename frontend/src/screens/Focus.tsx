@@ -14,6 +14,7 @@ import { APP_CATEGORIES } from '@/src/components/FormSheets';
 import { describeRepeat, showTime, soonest, untilText } from '@/src/alarms';
 import { useI18n } from '@/src/i18n';
 import { blocker, blockerReadiness, blockedPackagesForSettings, isNativeBlocker, isSystemBlockerIncluded, loadInstalledPackages, nextBlockerEntry, packageCandidates } from '@/src/blocker';
+import { blockerAppTileWidth, toggleBlockerAppSelection } from '@/src/blocker-apps';
 
 export const APPS: { name: string; icon: string; color: string }[] = [
   { name: 'Instagram', icon: 'logo-instagram', color: 'instagram' }, { name: 'TikTok', icon: 'logo-tiktok', color: 'tiktok' }, { name: 'YouTube', icon: 'logo-youtube', color: 'youtube' },
@@ -42,6 +43,9 @@ export function Focus() {
   const [nativeConfigured, setNativeConfigured] = useState(false);
   const [installedPackages, setInstalledPackages] = useState<Set<string> | null>(null);
   const [installedAppsChecked, setInstalledAppsChecked] = useState(!isNativeBlocker);
+  const [appGridWidth, setAppGridWidth] = useState(0);
+  const measuredTileWidth = blockerAppTileWidth(appGridWidth);
+  const appTileStyle = measuredTileWidth ? { width: measuredTileWidth } : undefined;
   const refreshAccessibility = useCallback(async () => { if (!isNativeBlocker || !isSystemBlockerIncluded) { setBlockerSupported(false); setAccessibilityEnabled(false); setNativeConfigured(false); return; } const status = await blocker.getStatus().catch(() => ({ supported: false, enabled: false, serviceEnabled: false })); setBlockerSupported(status.supported); setAccessibilityEnabled(status.serviceEnabled); setNativeConfigured(status.enabled); if (settings.blocker_enabled && !status.serviceEnabled) void updateSettings({ blocker_enabled: false }); }, [settings.blocker_enabled, updateSettings]);
   const refreshInstalledApps = useCallback(async () => {
     if (!isNativeBlocker) return;
@@ -68,13 +72,8 @@ export function Focus() {
   const blockerStatus = !isNativeBlocker ? t('focus.demo') : !isSystemBlockerIncluded ? 'TIDAK DISERTAKAN DI APK UJI' : on ? 'PEMBLOKIRAN SISTEM AKTIF' : !blockerSupported || !accessibilityEnabled ? 'IZIN AKSESIBILITAS DIPERLUKAN' : !blockerScheduleLoaded || blockerScheduleLoading ? 'MENYIAPKAN JADWAL BLOKIR' : !readiness.ready ? 'BELUM SIAP DIAKTIFKAN' : 'SIAP DIAKTIFKAN';
   const togglePrayer = (name: string) => updateSettings({ blocked_prayers: settings.blocked_prayers.includes(name) ? settings.blocked_prayers.filter((p: string) => p !== name) : [...settings.blocked_prayers, name] });
   const toggleApp = (name: string) => {
-    if (name === 'Game' && isNativeBlocker) { setModal({ type: 'add-app', category: 'Game' }); return; }
-    const selected = settings.blocked_apps.includes(name);
-    const blockedApps = selected ? settings.blocked_apps.filter((p: string) => p !== name) : [...settings.blocked_apps, name];
-    const known = packageCandidates(name);
-    const currentPackages = Array.isArray(settings.blocked_packages) ? settings.blocked_packages : [];
-    const blockedPackages = selected ? currentPackages.filter((pkg: string) => !known.includes(pkg)) : [...new Set([...currentPackages, ...known])];
-    return updateSettings({ blocked_apps: blockedApps, blocked_packages: blockedPackages });
+    if (name === 'Game' && isNativeBlocker) { setModal({ type: 'add-app', title: 'Pilih aplikasi terpasang', category: 'Game' }); return; }
+    return updateSettings(toggleBlockerAppSelection(settings, name));
   };
   const removeApp = (name: string) => {
     const app = (settings.custom_apps || []).find((item: any) => item.name === name);
@@ -125,17 +124,16 @@ export function Focus() {
     </Card>
     <Card style={s.card}>
       <FocusHead colors={colors} icon="apps-outline" title="Aplikasi yang diblokir" sub={settings.blocked_apps.length ? `${settings.blocked_apps.length} aplikasi dipilih` : 'Pilih aplikasi yang paling sering mengganggu'} />
-      <View style={s.appGrid}>{APPS.map(app => { const sel = settings.blocked_apps.includes(app.name); const status = appInstallStatus(app.name); const installed = appIsInstalled(app.name); const statusColor = app.name === 'Game' || !installedAppsChecked || !installedPackages ? colors.muted : installed ? colors.success : colors.error; return <Tap key={app.name} testID={`select-app-${app.name.toLowerCase()}`} onPress={() => { if (isNativeBlocker && !sel && installedAppsChecked && installedPackages && !installed) { notify(`${app.name} belum terpasang di perangkat ini.`); return; } void toggleApp(app.name); }} style={[s.appTile, sel && s.appOn]} accessibilityRole="checkbox" accessibilityState={{ checked: sel }}>
-        <View style={[s.appIcon, { backgroundColor: (colors as any)[app.color] }, !sel && s.appIconOff]}><Icon name={app.icon} size={24} color={colors.white} /></View><T size={10} weight="700" color={sel ? colors.onSurface : colors.onSurfaceTertiary}>{app.name}</T>{status && <T testID={`app-status-${app.name.toLowerCase()}`} size={8} weight="700" color={statusColor}>{status}</T>}
+      <View testID="blocked-app-grid" style={s.appGrid} onLayout={event => setAppGridWidth(event.nativeEvent.layout.width)}>{APPS.map(app => { const sel = settings.blocked_apps.includes(app.name); const status = appInstallStatus(app.name); const installed = appIsInstalled(app.name); const statusColor = app.name === 'Game' || !installedAppsChecked || !installedPackages ? colors.muted : installed ? colors.success : colors.error; return <Tap key={app.name} testID={`select-app-${app.name.toLowerCase()}`} onPress={() => { if (isNativeBlocker && !sel && installedAppsChecked && installedPackages && !installed) { notify(`${app.name} belum terpasang di perangkat ini.`); return; } void toggleApp(app.name); }} style={[s.appTile, appTileStyle, sel && s.appOn]} accessibilityRole="checkbox" accessibilityState={{ checked: sel }}>
+        <View style={[s.appIcon, { backgroundColor: (colors as any)[app.color] }, !sel && s.appIconOff]}><Icon name={app.icon} size={24} color={colors.white} /></View><T size={10} weight="700" numberOfLines={1} adjustsFontSizeToFit color={sel ? colors.onSurface : colors.onSurfaceTertiary}>{app.name}</T>{status && <T testID={`app-status-${app.name.toLowerCase()}`} size={8} weight="700" numberOfLines={1} adjustsFontSizeToFit color={statusColor}>{status}</T>}
         <View style={[s.appCheck, sel ? { backgroundColor: colors.success } : { backgroundColor: colors.glassStrong }]}><Icon name={sel ? 'lock-closed' : 'add'} size={10} color={sel ? colors.onSuccess : colors.onSurface} /></View>
-      </Tap>; })}</View>
-      <FocusHead colors={colors} icon="phone-portrait-outline" title="Aplikasi di ponselmu" sub={customApps.length ? `${customApps.length} aplikasi ditambahkan sendiri` : 'Tambahkan aplikasi apa pun: sosmed, game, belanja, lainnya'} />
-      <View style={s.appGrid}>{customApps.map(app => { const sel = settings.blocked_apps.includes(app.name); const cat = APP_CATEGORIES.find(c => c.key === app.category) || APP_CATEGORIES[4]; const customInstalled = !isNativeBlocker || !installedAppsChecked || !installedPackages || (typeof app.package === 'string' && app.package.length > 0 && installedPackages.has(app.package)); const customStatus = isNativeBlocker ? (!app.package ? 'Package belum ada' : !installedAppsChecked ? 'Memeriksa…' : !installedPackages ? 'Belum dapat diperiksa' : customInstalled ? 'Terpasang' : 'Tidak terpasang') : null; const customStatusColor = !app.package || !installedAppsChecked || !installedPackages ? colors.muted : customInstalled ? colors.success : colors.error; return <Tap key={app.name} testID={`custom-app-${app.name.toLowerCase().replaceAll(' ', '-')}`} onPress={() => toggleApp(app.name)} style={[s.appTile, sel && s.appOn]} accessibilityRole="checkbox" accessibilityState={{ checked: sel }}>
+      </Tap>; })}
+        <Tap testID="add-app-button" accessibilityLabel="Tambah aplikasi dari daftar terpasang" onPress={() => setModal({ type: 'add-app', title: 'Pilih aplikasi terpasang' })} style={[s.appTile, appTileStyle, s.appAdd]}><View style={[s.appIcon, { backgroundColor: colors.brandPrimary }]}><Icon name="add" size={24} color={colors.onBrandPrimary} /></View><T size={10} weight="700" color={colors.onBrandSecondary}>Tambah</T></Tap>
+      {customApps.map(app => { const sel = settings.blocked_apps.includes(app.name); const cat = APP_CATEGORIES.find(c => c.key === app.category) || APP_CATEGORIES[4]; const customInstalled = !isNativeBlocker || !installedAppsChecked || !installedPackages || (typeof app.package === 'string' && app.package.length > 0 && installedPackages.has(app.package)); const customStatus = isNativeBlocker ? (!app.package ? 'Package belum ada' : !installedAppsChecked ? 'Memeriksa…' : !installedPackages ? 'Belum dapat diperiksa' : customInstalled ? 'Terpasang' : 'Tidak terpasang') : null; const customStatusColor = !app.package || !installedAppsChecked || !installedPackages ? colors.muted : customInstalled ? colors.success : colors.error; return <Tap key={app.name} testID={`custom-app-${app.name.toLowerCase().replaceAll(' ', '-')}`} onPress={() => { if (isNativeBlocker && !sel && installedAppsChecked && installedPackages && !customInstalled) { notify(`${app.name} belum terpasang di perangkat ini. Pilih ulang melalui tombol Tambah.`); return; } void toggleApp(app.name); }} style={[s.appTile, appTileStyle, sel && s.appOn]} accessibilityRole="checkbox" accessibilityState={{ checked: sel }}>
         <View style={[s.appIcon, { backgroundColor: colors.brandSecondary }]}><Icon name={cat.icon} size={22} color={colors.onBrandSecondary} /></View><T size={10} weight="700" numberOfLines={1}>{app.name}</T><T size={8} muted>{app.category}</T>{customStatus && <T size={8} weight="700" color={customStatusColor}>{customStatus}</T>}
         <View style={[s.appCheck, sel ? { backgroundColor: colors.success } : { backgroundColor: colors.glassStrong }]}><Icon name={sel ? 'lock-closed' : 'add'} size={10} color={sel ? colors.onSuccess : colors.onSurface} /></View>
         <Tap testID={`custom-app-remove-${app.name.toLowerCase().replaceAll(' ', '-')}`} onPress={() => removeApp(app.name)} style={s.appRemove} accessibilityLabel={`Hapus ${app.name}`}><Icon name="close" size={10} color={colors.muted} /></Tap>
-      </Tap>; })}
-        <Tap testID="add-app-button" onPress={() => setModal({ type: 'add-app' })} style={[s.appTile, s.appAdd]}><View style={[s.appIcon, { backgroundColor: colors.brandPrimary }]}><Icon name="add" size={24} color={colors.onBrandPrimary} /></View><T size={10} weight="700" color={colors.onBrandSecondary}>Tambah</T></Tap></View>
+      </Tap>; })}</View>
       <Button testID="blocker-demo-button" title="Coba jeda salat sekarang" icon="play" onPress={() => setModal({ type: 'blocker', prayer: 'Magrib', nativeBlocker: isNativeBlocker && isSystemBlockerIncluded, preview: true })} />
       <T size={10} muted style={{ textAlign: 'center' }}>{Platform.OS === 'android' ? isSystemBlockerIncluded ? 'Aplikasi terpilih akan diblokir di seluruh sistem selama waktu salat.' : 'Pratinjau hanya tampil di Azam; APK sideload ini tidak memblokir aplikasi lain.' : 'Di web, pemblokiran ditampilkan sebagai demonstrasi di dalam Azam.'}</T>
     </Card>

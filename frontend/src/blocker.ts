@@ -1,15 +1,8 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { blocker, isNativeBlockerModuleAvailable, type BlockerConfig, type BlockerScheduleEntry, type NativeDzikirAlarm } from '../modules/azam-blocker/src';
-
-export const BLOCKED_PACKAGE_MAP: Record<string, string[]> = {
-  Instagram: ['com.instagram.android'],
-  TikTok: ['com.zhiliaoapp.musically', 'com.ss.android.ugc.trill'],
-  YouTube: ['com.google.android.youtube'],
-  X: ['com.twitter.android'],
-  Facebook: ['com.facebook.katana'],
-  Chrome: ['com.android.chrome'],
-};
+import { BLOCKED_PACKAGE_MAP, normalizeInstalledBlockerApps, type InstalledBlockerApp } from './blocker-apps';
+export { BLOCKED_PACKAGE_MAP } from './blocker-apps';
 
 export const isNativeBlocker = Platform.OS === 'android';
 export const isSystemBlockerIncluded = Constants.expoConfig?.extra?.systemBlockerIncluded !== false;
@@ -19,17 +12,22 @@ export function packageCandidates(label: string) {
   return BLOCKED_PACKAGE_MAP[label] || [];
 }
 
-export async function loadInstalledPackages(): Promise<Set<string> | null> {
+export async function loadInstalledApps(): Promise<InstalledBlockerApp[] | null> {
   if (!isNativeBlocker) return null;
   try {
     // Keep the lookup in one place so the settings list and the add-app sheet
     // use the same Android package visibility behavior.
     const kit = require('react-native-launcher-kit') as any; // eslint-disable-line @typescript-eslint/no-require-imports
-    const apps = await kit.InstalledApps.getSortedApps();
-    return new Set((Array.isArray(apps) ? apps : []).map((app: any) => String(app?.packageName || '').trim()).filter(Boolean));
+    const apps = await kit.InstalledApps.getSortedApps({ includeVersion: false, includeAccentColor: false });
+    return normalizeInstalledBlockerApps(apps, Constants.expoConfig?.android?.package || 'com.emergent.qurandaily.fst79v');
   } catch {
     return null;
   }
+}
+
+export async function loadInstalledPackages(): Promise<Set<string> | null> {
+  const apps = await loadInstalledApps();
+  return apps ? new Set(apps.map(app => app.packageName)) : null;
 }
 
 export function checkinId(date: string, prayer: string) {

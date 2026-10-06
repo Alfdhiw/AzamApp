@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Animated, View } from 'react-native';
 import { Card } from '@/src/components/ui';
 import { makeStyles, useTheme } from '@/src/theme';
+import { blockerAppTileWidth } from '@/src/blocker-apps';
 
 function Block({ style, color }: { style?: object; color?: string }) {
   const { colors } = useTheme();
@@ -10,6 +11,8 @@ function Block({ style, color }: { style?: object; color?: string }) {
 
 export const BlockerSkeleton = React.memo(function BlockerSkeleton() {
   const s = useStyles();
+  const [appGridWidth, setAppGridWidth] = useState(0);
+  const measuredTileWidth = blockerAppTileWidth(appGridWidth);
   const [opacity] = useState(() => new Animated.Value(0.58));
 
   useEffect(() => {
@@ -40,9 +43,7 @@ export const BlockerSkeleton = React.memo(function BlockerSkeleton() {
 
     <Card style={s.card}>
       <View style={s.heading}><Block style={s.headingIcon} /><View style={s.headingCopy}><Block style={s.headingTitle} /><Block style={s.headingSub} /></View></View>
-      <View style={s.appGrid}>{Array.from({ length: 7 }, (_, i) => <View key={i} style={s.appTile}><Block style={s.appIcon} /><Block style={s.appLabel} /><Block style={s.appMeta} /></View>)}</View>
-      <View style={s.heading}><Block style={s.headingIcon} /><View style={s.headingCopy}><Block style={s.headingTitle} /><Block style={s.headingSub} /></View></View>
-      <View style={s.appGrid}>{[0, 1, 2].map(i => <View key={i} style={s.appTile}><Block style={s.appIcon} /><Block style={s.appLabel} /><Block style={s.appMeta} /></View>)}</View>
+      <View style={s.appGrid} onLayout={event => setAppGridWidth(event.nativeEvent.layout.width)}>{Array.from({ length: 8 }, (_, i) => <View key={i} style={[s.appTile, measuredTileWidth ? { width: measuredTileWidth } : undefined]}><Block style={s.appIcon} /><Block style={s.appLabel} /><Block style={s.appMeta} /></View>)}</View>
       <Block style={s.demoButton} />
       <Block style={s.note} />
     </Card>
