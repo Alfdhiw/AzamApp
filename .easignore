@@ -1,4 +1,9 @@
 # EAS copies the Git repository root, even when invoked from frontend.
+# Local AI instructions must not be sent to the EAS builder.
+/AGENTS.md
+/docs/AI_CONTEXT.md
+/.github/copilot-instructions.md
+
 # The backend is deployed separately and must not be traversed for Android builds.
 /backend
 /.venv

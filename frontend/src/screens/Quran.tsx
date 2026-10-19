@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, ScrollView, Switch, TextInput, View, ViewToken } from 'react-native';
+import { FlatList, ScrollView, Switch, TextInput, View, ViewToken, useWindowDimensions } from 'react-native';
 import Slider from '@react-native-community/slider';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -145,11 +145,12 @@ function ReaderContent({ data }: { data: any }) {
   const [selectedQari, setSelectedQari] = useState(selected?.id || settings.quran_qari_id || '05');
   const [seekValue, setSeekValue] = useState<number | null>(null); const [downloading, setDownloading] = useState(false);
   const arabicSize = (settings.quran_font_size || 'medium') as ArabicFontSize;
+  // useAudioPlayer stops/releases the native player on unmount. A later cleanup
+  // must not call pause() on that already-released shared object when going back.
   const recitation = useAudioPlayer(null); const recitationStatus = useAudioPlayerStatus(recitation);
   const currentAudio = options.find(item => item.id === selectedQari) || selected;
   useEffect(() => { if (currentAudio?.url) { recitation.pause(); recitation.replace(currentAudio.url); } }, [currentAudio?.id, currentAudio?.url, recitation]);
   useEffect(() => { if (recitationStatus.error) notify(tx.audioError); }, [recitationStatus.error, notify, tx.audioError]);
-  useEffect(() => () => { recitation.pause(); }, [recitation]);
   const changeQari = (id: string) => { setSelectedQari(id); void updateSettings({ quran_qari_id: id }); };
   const play = () => { if (!currentAudio) return notify(tx.audioUnavailable); if (recitationStatus.playing) recitation.pause(); else { if (recitationStatus.duration > 0 && recitationStatus.currentTime >= recitationStatus.duration - 0.5) void recitation.seekTo(0); recitation.play(); } };
   const bookmarksToggle = async (verse: number) => { if (!user) return; const item = { surah, verse }; const enabled = !bookmarkKeys.has(`${surah}:${verse}`); try { const next = await setBookmark(user.user_id, item, enabled); queryClient.setQueryData(['quran-bookmarks', user.user_id], next); notify(enabled ? tx.bookmarkAdded : tx.bookmarkRemoved); } catch (error: any) { notify(error.message); } };
@@ -164,12 +165,35 @@ function ReaderContent({ data }: { data: any }) {
   }, [surah, updateReadingProgress]);
   const viewabilityConfig = READER_VIEWABILITY_CONFIG;
   const shownTime = seekValue ?? recitationStatus.currentTime; const duration = recitationStatus.duration || 0;
+  const { width: windowWidth } = useWindowDimensions();
+  // Below 480dp the single-row controls overflow on small phones; split into two rows.
+  const wideLayout = windowWidth >= 480;
+  const controlsPad = windowWidth < 380 ? 16 : 22;
+  const translationSwitch = <View style={s.switchLabel}><T size={11} muted>{tx.translation}</T><Switch testID="reader-translation-switch" value={settings.translation} onValueChange={(value) => updateSettings({ translation: value })} trackColor={{ false: colors.borderStrong, true: colors.brandPrimary }} thumbColor={colors.white} /></View>;
+  const latinSwitch = <View style={s.switchLabel}><T size={11} muted>{tx.latin}</T><Switch testID="reader-latin-switch" value={settings.latin} onValueChange={(value) => updateSettings({ latin: value })} trackColor={{ false: colors.borderStrong, true: colors.brandPrimary }} thumbColor={colors.white} /></View>;
+  const ambientButton = <Tap testID="reader-ambient-button" style={[s.audioButton, playing.length > 0 && s.audioActive]} onPress={() => setModal({ type: 'ambient' })} accessibilityLabel={tx.ambientLabel}><Icon name={playing.includes('cat') && !playing.includes('rain') ? 'paw-outline' : 'rainy-outline'} size={18} color={playing.length > 0 ? colors.onBrandPrimary : colors.onSurfaceTertiary} /><Icon name="options-outline" size={14} color={playing.length > 0 ? colors.onBrandPrimary : colors.onSurfaceTertiary} /></Tap>;
+  const playButton = <Tap testID="reader-audio-button" style={[s.audioButton, s.playButton, wideLayout ? null : { flex: 1 }]} onPress={play}><Icon name={recitationStatus.playing ? 'pause' : 'play'} size={18} color={colors.onBrandPrimary} /><T size={11} weight="700" color={colors.onBrandPrimary}>{recitationStatus.playing ? tx.pause : tx.murottal}</T></Tap>;
+  const downloadButton = (() => { const saved = downloads.find(item => item.number === surah); const failed = saved?.status === 'failed'; const busy = downloading || saved?.status === 'downloading'; return <Tap testID="reader-download-button" style={s.audioButton} onPress={() => void saveOffline()} disabled={busy} accessibilityLabel={saved ? downloadStatusLabel(saved.status, lang) : tx.saveOffline}><Icon name={busy ? 'hourglass-outline' : failed ? 'alert-circle-outline' : saved?.status === 'saved' ? 'checkmark-circle' : hasPro(settings) ? 'cloud-download-outline' : 'lock-closed-outline'} size={18} color={failed ? colors.error : saved?.status === 'saved' ? colors.success : colors.brandDeep} /></Tap>; })();
   return <>
-    <View style={s.readerControls}><View style={s.switchLabel}><T size={11} muted>{tx.translation}</T><Switch testID="reader-translation-switch" value={settings.translation} onValueChange={(value) => updateSettings({ translation: value })} trackColor={{ false: colors.borderStrong, true: colors.brandPrimary }} thumbColor={colors.white} /></View>
-      <View style={s.switchLabel}><T size={11} muted>{tx.latin}</T><Switch testID="reader-latin-switch" value={settings.latin} onValueChange={(value) => updateSettings({ latin: value })} trackColor={{ false: colors.borderStrong, true: colors.brandPrimary }} thumbColor={colors.white} /></View>
-      <View style={{ flex: 1 }} /><Tap testID="reader-ambient-button" style={[s.audioButton, playing.length > 0 && s.audioActive]} onPress={() => setModal({ type: 'ambient' })} accessibilityLabel={tx.ambientLabel}><Icon name={playing.includes('cat') && !playing.includes('rain') ? 'paw-outline' : 'rainy-outline'} size={18} color={playing.length > 0 ? colors.onBrandPrimary : colors.onSurfaceTertiary} /><Icon name="options-outline" size={14} color={playing.length > 0 ? colors.onBrandPrimary : colors.onSurfaceTertiary} /></Tap>
-      <Tap testID="reader-audio-button" style={[s.audioButton, s.playButton]} onPress={play}><Icon name={recitationStatus.playing ? 'pause' : 'play'} size={18} color={colors.onBrandPrimary} /><T size={11} weight="700" color={colors.onBrandPrimary}>{recitationStatus.playing ? tx.pause : tx.murottal}</T></Tap>
-      {(() => { const saved = downloads.find(item => item.number === surah); const failed = saved?.status === 'failed'; const busy = downloading || saved?.status === 'downloading'; return <Tap testID="reader-download-button" style={s.audioButton} onPress={() => void saveOffline()} disabled={busy} accessibilityLabel={saved ? downloadStatusLabel(saved.status, lang) : tx.saveOffline}><Icon name={busy ? 'hourglass-outline' : failed ? 'alert-circle-outline' : saved?.status === 'saved' ? 'checkmark-circle' : hasPro(settings) ? 'cloud-download-outline' : 'lock-closed-outline'} size={18} color={failed ? colors.error : saved?.status === 'saved' ? colors.success : colors.brandDeep} /></Tap>; })()}
+    <View style={[s.readerControls, wideLayout ? null : s.readerControlsStacked]}>
+      {wideLayout ? <>
+        {translationSwitch}
+        {latinSwitch}
+        <View style={{ flex: 1 }} />
+        {ambientButton}
+        {playButton}
+        {downloadButton}
+      </> : <>
+        <View style={[s.readerSwitchesRow, { paddingHorizontal: controlsPad }]}>
+          {translationSwitch}
+          {latinSwitch}
+        </View>
+        <View style={[s.readerActionsRow, { paddingHorizontal: controlsPad }]}>
+          {playButton}
+          {ambientButton}
+          {downloadButton}
+        </View>
+      </>}
     </View>
     <View style={s.fontControls}><T size={11} muted>{tx.arabicSize}</T>{(Object.keys(ARABIC_FONT_SIZES) as ArabicFontSize[]).map(size => <Tap key={size} testID={`reader-font-size-${size}`} onPress={() => updateSettings({ quran_font_size: size })} style={[s.fontChip, arabicSize === size && s.fontChipActive]}><T size={11} weight="700" color={arabicSize === size ? colors.onBrandPrimary : colors.onSurfaceTertiary}>{tx.fontSizes[size]}</T></Tap>)}</View>
     {options.length > 0 && <View style={s.qariRow}><T size={11} muted>{tx.qari}</T><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.qariContent}>{options.map(option => <Tap key={option.id} testID={`reader-qari-${option.id}`} onPress={() => changeQari(option.id)} style={[s.qariChip, currentAudio?.id === option.id && s.qariChipActive]}><T size={10} weight="700" color={currentAudio?.id === option.id ? colors.onBrandPrimary : colors.onSurfaceTertiary}>{option.label}</T></Tap>)}</ScrollView></View>}
@@ -192,7 +216,7 @@ const useStyles = makeStyles(c => ({
   chipRow: { height: 56, flexShrink: 0 }, chipContent: { paddingHorizontal: 22, alignItems: 'center', gap: 8 }, chip: { height: 36, flexShrink: 0, paddingHorizontal: 18, justifyContent: 'center', borderRadius: 12, backgroundColor: c.glass, borderWidth: 1, borderColor: c.border }, chipActive: { backgroundColor: c.brandPrimary, borderColor: c.brandPrimary },
   list: { paddingHorizontal: 22, paddingBottom: 28, gap: 10 }, readingCard: { padding: 20, borderRadius: 24, marginBottom: 0, flexDirection: 'row', alignItems: 'center', gap: 8, overflow: 'hidden' }, readingBg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }, bookArt: { width: 64, height: 78, borderRadius: 22, backgroundColor: c.glassStrong, alignItems: 'center', justifyContent: 'center', transform: [{ rotate: '-9deg' }] },
   readerShortcuts: { flexDirection: 'row', gap: 8 }, shortcut: { flex: 1, minHeight: 42, borderRadius: 14, backgroundColor: c.paperTint, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 6 }, surahRow: { flexDirection: 'row', gap: 8, alignItems: 'center', padding: 8, borderRadius: 20, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border }, surahMain: { flex: 1, flexDirection: 'row', gap: 12, alignItems: 'center', padding: 4 }, downloadButton: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: c.paperTint }, number: { width: 40, height: 40, borderRadius: 13, backgroundColor: c.brandPrimary, alignItems: 'center', justifyContent: 'center' },
-  source: { textAlign: 'center', marginTop: 20 }, readerControls: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 22, paddingBottom: 8, gap: 6 }, switchLabel: { flexDirection: 'row', alignItems: 'center', gap: 5 }, audioButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44, minWidth: 44, paddingHorizontal: 8, borderRadius: 14, backgroundColor: c.glass, borderWidth: 1, borderColor: c.border }, audioActive: { backgroundColor: c.brandPrimary, borderColor: c.brandPrimary }, playButton: { backgroundColor: c.brandPrimary, borderColor: c.brandPrimary, paddingHorizontal: 14 },
+  source: { textAlign: 'center', marginTop: 20 }, readerControls: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 22, paddingBottom: 8, gap: 6 }, readerControlsStacked: { flexDirection: 'column', alignItems: 'stretch', gap: 6, paddingHorizontal: 0 }, readerSwitchesRow: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 34 }, readerActionsRow: { flexDirection: 'row', alignItems: 'center', gap: 6 }, switchLabel: { flexDirection: 'row', alignItems: 'center', gap: 5 }, audioButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44, minWidth: 44, paddingHorizontal: 8, borderRadius: 14, backgroundColor: c.glass, borderWidth: 1, borderColor: c.border }, audioActive: { backgroundColor: c.brandPrimary, borderColor: c.brandPrimary }, playButton: { backgroundColor: c.brandPrimary, borderColor: c.brandPrimary, paddingHorizontal: 14 },
   fontControls: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 22, gap: 7, paddingBottom: 8 }, fontChip: { minWidth: 46, minHeight: 34, paddingHorizontal: 10, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: c.glass, borderWidth: 1, borderColor: c.border }, fontChipActive: { backgroundColor: c.brandPrimary, borderColor: c.brandPrimary }, qariRow: { paddingHorizontal: 22, gap: 6, paddingBottom: 4 }, qariContent: { gap: 7 }, qariChip: { minHeight: 32, paddingHorizontal: 11, borderRadius: 10, justifyContent: 'center', backgroundColor: c.glass, borderWidth: 1, borderColor: c.border }, qariChipActive: { backgroundColor: c.brandPrimary, borderColor: c.brandPrimary }, audioProgress: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 22, gap: 6, paddingBottom: 10 }, audioSlider: { flex: 1, height: 32 },
   readerHero: { alignItems: 'center', gap: 5, marginBottom: 6, paddingVertical: 22 }, verse: { gap: 12, padding: 16 }, verseTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, verseNumber: { backgroundColor: c.paperTint, borderRadius: 9, paddingHorizontal: 11, paddingVertical: 6 }, verseActions: { flexDirection: 'row', gap: 2 }, smallButton: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' }, arabic: { writingDirection: 'rtl', textAlign: 'right' }, latin: { lineHeight: 19, fontStyle: 'italic' }, translation: { lineHeight: 22 },
 }));

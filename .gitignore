@@ -5,6 +5,10 @@
 .vscode/
 AGENTS.md
 
+# Local AI handoff and instructions (do not publish).
+/docs/AI_CONTEXT.md
+/.github/copilot-instructions.md
+
 # Dependencies
 node_modules/
 /node_modules

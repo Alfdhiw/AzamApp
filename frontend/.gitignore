@@ -53,3 +53,10 @@ ios/
 !modules/azam-billing/
 !modules/azam-billing/android/
 !modules/azam-billing/android/**
+
+# Keep local Expo module source, but exclude reproducible native build output.
+# These rules must follow the module exceptions above so build files stay ignored.
+/modules/*/android/build/
+/modules/*/android/.gradle/
+/modules/*/android/.kotlin/
+/modules/*/android/.cxx/

@@ -12,6 +12,8 @@
     "lint": "expo lint"
   },
   "dependencies": {
+    "azam-billing": "file:./modules/azam-billing",
+    "azam-blocker": "file:./modules/azam-blocker",
     "@bacons/apple-targets": "5.0.0",
     "@expo/metro-runtime": "57.0.15",
     "@expo/vector-icons": "^15.0.2",
