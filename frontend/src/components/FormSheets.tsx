@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, TextInput, View } from 'react-native';
 import * as Location from 'expo-location';
 import { RecordingPresets, requestRecordingPermissionsAsync, useAudioPlayer, useAudioPlayerStatus, useAudioRecorder, useAudioRecorderState } from 'expo-audio';
@@ -13,6 +13,7 @@ import { Button, Card, Icon, T, Tap } from './ui';
 import { blocker } from '@/src/blocker';
 import { AccessibilityPermissionGuide } from './AccessibilityPermissionGuide';
 import { assignCustomAlarmAudio, createCustomAlarmAudio, deleteCustomAlarmAudio, listCustomAlarmAudios, MAX_CUSTOM_ALARM_AUDIOS, type CustomAlarmAudio, getCustomAlarmAudioForAlarm, updateCustomAlarmAudio } from '@/src/custom-alarm-audio';
+import { createAlarmAudioSession } from '@/src/alarm-audio-session';
 export { InstalledAppPicker as AddAppSheet } from './InstalledAppPicker';
 
 export const CITIES = [
@@ -97,6 +98,10 @@ export const REPEATS: { key: AlarmRepeat; label: string; icon: string }[] = [{ k
 const upcomingDates = () => Array.from({ length: 30 }, (_, i) => localDay(new Date(Date.now() + i * 86400000)));
 /** Create or edit one alarm: date/time, label, repeat pattern, snooze, and the dzikir phrase. */
 export function AlarmFormSheet() {
+  const { user, modal } = useApp();
+  return <AlarmFormContent key={`${user?.user_id || 'signed-out'}:${modal.alarm?.id || 'new'}`} />;
+}
+function AlarmFormContent() {
   const { user, modal, saveAlarm, setModal, notify, alarms } = useApp(); const s = useStyles(); const { colors } = useTheme();
   const editing: Alarm | undefined = modal.alarm;
   const [hour, setHour] = useState(Number((editing?.time || '04:30').split(':')[0])); const [minute, setMinute] = useState(Number((editing?.time || '04:30').split(':')[1]));
@@ -107,15 +112,38 @@ export function AlarmFormSheet() {
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [previewPlaying, setPreviewPlaying] = useState(false); const [permission, setPermission] = useState<'granted' | 'missing' | 'blocked' | 'web'>(Platform.OS === 'web' ? 'web' : 'granted');
   const [customAudios, setCustomAudios] = useState<CustomAlarmAudio[]>([]); const [selectedCustomAudioId, setSelectedCustomAudioId] = useState<string | null>(null); const [customAudioName, setCustomAudioName] = useState(''); const [loadedCustomAudioKey, setLoadedCustomAudioKey] = useState<string | null>(null);
   const customAlarmId = editing?.id; const customAudioUserId = user?.user_id; const customAudioKey = customAudioUserId ? `${customAudioUserId}:${customAlarmId || 'new'}` : null; const customAudioLoaded = !customAudioKey || loadedCustomAudioKey === customAudioKey;
+  const [audioSession] = useState(createAlarmAudioSession);
+  useLayoutEffect(() => { audioSession.open(); return () => audioSession.close(); }, [audioSession]);
+  const [audioBusy, setAudioBusy] = useState(false);
+  const recording = useRef<{ userId: string; audioId: string | null; name: string } | null>(null);
   const selectedCustomAudio = customAudios.find(audio => audio.id === selectedCustomAudioId) || null;
-  const recorder = useAudioRecorder({ ...RecordingPresets.LOW_QUALITY, directory: 'document' }); const recorderState = useAudioRecorderState(recorder, 250);
-  const customPlayer = useAudioPlayer(customAudioLoaded ? selectedCustomAudio?.uri || null : null); const customPlayerStatus = useAudioPlayerStatus(customPlayer);
-  const recordingStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Drafts are temporary; only successfully saved audio is copied to documents.
+  const recorder = useAudioRecorder({ ...RecordingPresets.LOW_QUALITY, directory: 'cache' }); const recorderState = useAudioRecorderState(recorder, 250);
+  // Keep one hook-owned player. Selecting audio must not run recorder cleanup.
+  const customPlayer = useAudioPlayer(null); const customPlayerStatus = useAudioPlayerStatus(customPlayer);
+  const customAudioUri = customAudioLoaded ? selectedCustomAudio?.uri || null : null;
+  useEffect(() => {
+    try { customPlayer.pause(); customPlayer.replace(customAudioUri); }
+    catch { void Promise.resolve().then(() => { if (audioSession.active) setError('Rekaman belum dapat dimuat. Coba pilih kembali audio.'); }); }
+    // Expo releases both shared objects. Never call them in an unmount cleanup.
+  }, [audioSession, customPlayer, customAudioUri]);
+  useLayoutEffect(() => () => {
+    // The web hook does not stop MediaRecorder on unmount, unlike native Expo.
+    if (Platform.OS !== 'web') return;
+    void audioSession.run(async () => {
+      try {
+        if (recorder.isRecording) await recorder.stop();
+        audioSession.trackDraft(recorder.uri);
+      } catch { /* No UI updates from a closed form. */ }
+    }).then(() => audioSession.discardDrafts()).catch(() => {});
+  }, [audioSession, recorder]);
   const changeCustomAudioName = (value: string) => {
+    if (audioSession.recordingBusy || recording.current || busy) return;
+    audioSession.nextPreview();
     setCustomAudioName(value);
     if (selectedCustomAudioId && value.trim() !== selectedCustomAudio?.name) setSelectedCustomAudioId(null);
   };
-  useEffect(() => { if (Platform.OS !== 'web') import('expo-notifications').then(n => n.getPermissionsAsync()).then(p => setPermission(p.granted ? 'granted' : p.canAskAgain ? 'missing' : 'blocked')).catch(() => {}); }, []);
+  useEffect(() => { if (Platform.OS !== 'web') import('expo-notifications').then(n => n.getPermissionsAsync()).then(p => { if (audioSession.active) setPermission(p.granted ? 'granted' : p.canAskAgain ? 'missing' : 'blocked'); }).catch(() => {}); }, [audioSession]);
   useEffect(() => {
     let active = true;
     if (!customAudioKey || !customAudioUserId) return () => { active = false; };
@@ -129,94 +157,161 @@ export function AlarmFormSheet() {
     }).catch(() => { if (active) setLoadedCustomAudioKey(customAudioKey); });
     return () => { active = false; };
   }, [customAudioKey, customAlarmId, customAudioUserId]);
-  useEffect(() => () => {
-    if (recordingStopTimer.current) clearTimeout(recordingStopTimer.current);
-    if (recorder.isRecording) void recorder.stop().catch(() => {});
-    customPlayer.pause();
-    void stopDzikir();
-  }, [customPlayer, recorder]);
   const chosen = phrase; const time = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
   const draft = { label: label.trim(), time, repeat, date: repeat === 'once' ? date : null, weekdays: repeat === 'weekly' ? weekdays : [], enabled: editing?.enabled ?? true, phrase: chosen.trim(), snooze_minutes: snooze };
   const preview = nextFire(draft);
   const askPermission = async () => {
-    const result: any = await requestNotifications();
-    setPermission(result.granted ? 'granted' : result.canAskAgain ? 'missing' : 'blocked');
-    if (result.granted) notify('Izin notifikasi aktif. Alarm akan berbunyi di HP ini.');
+    try {
+      const result: any = await requestNotifications();
+      if (!audioSession.active) return;
+      setPermission(result.granted ? 'granted' : result.canAskAgain ? 'missing' : 'blocked');
+      if (result.granted) notify('Izin notifikasi aktif. Alarm akan berbunyi di HP ini.');
+    } catch { if (audioSession.active) setError('Izin notifikasi belum dapat diperiksa.'); }
   };
   const playDzikir = async (value = chosen) => {
-    customPlayer.pause();
-    const ok = await speakDzikir(value);
-    setPreviewPlaying(ok);
-    if (!ok) notify('Audio dzikir belum tersedia di platform ini. Gunakan APK Android native atau browser yang mendukung suara.');
+    if (!audioSession.active || audioSession.recordingBusy || recording.current || busy || !customAudioLoaded) return;
+    const request = audioSession.nextPreview();
+    try {
+      customPlayer.pause();
+      const ok = await speakDzikir(value);
+      if (!audioSession.isCurrent(request)) return;
+      setPreviewPlaying(ok);
+      if (!ok) notify('Audio dzikir belum tersedia di platform ini. Gunakan APK Android native atau browser yang mendukung suara.');
+    } catch { if (audioSession.isCurrent(request)) { setPreviewPlaying(false); setError('Suara dzikir belum dapat diputar. Coba lagi.'); } }
   };
   useEffect(() => {
     if (!previewPlaying) return;
     let cancelled = false;
     const timer = setInterval(() => {
-      void getDzikirSpeechStatus().then(status => { if (!cancelled && !status.active) setPreviewPlaying(false); }).catch(() => {});
+      const request = audioSession.previewVersion;
+      void getDzikirSpeechStatus().then(status => { if (!cancelled && audioSession.isCurrent(request) && !status.active) setPreviewPlaying(false); }).catch(() => {});
     }, 400);
     return () => { cancelled = true; clearInterval(timer); };
-  }, [previewPlaying]);
-  const stopDzikirPreview = async () => { await stopDzikir(); setPreviewPlaying(false); };
-  const chooseDzikir = (value: string) => { setPhrase(value); setSelectedCustomAudioId(null); setCustomAudioName(''); void playDzikir(value); };
+  }, [audioSession, previewPlaying]);
+  const stopDzikirPreview = async () => {
+    const request = audioSession.nextPreview();
+    try { await stopDzikir(); }
+    catch { /* Stop is best effort when the native module is unavailable. */ }
+    if (audioSession.isCurrent(request)) setPreviewPlaying(false);
+  };
+  const chooseDzikir = (value: string) => {
+    if (audioSession.recordingBusy || recording.current || busy) return;
+    setPhrase(value); setSelectedCustomAudioId(null); setCustomAudioName(''); void playDzikir(value);
+  };
   const stopRecording = async () => {
-    if (recordingStopTimer.current) { clearTimeout(recordingStopTimer.current); recordingStopTimer.current = null; }
-    if (!recorder.isRecording) return;
+    if (!audioSession.active || audioSession.recordingBusy || !recording.current) return;
+    audioSession.clearTimer();
+    const take = recording.current;
+    let stopped = false;
+    setAudioBusy(true);
     try {
-      await recorder.stop();
-      const uri = recorder.uri;
-      if (!uri) throw new Error('File rekaman tidak ditemukan.');
-      if (!customAudioUserId) throw new Error('Sesi pengguna belum tersedia.');
-      const existing = selectedCustomAudioId && customAudios.some(audio => audio.id === selectedCustomAudioId);
-      const saved = existing
-        ? await updateCustomAlarmAudio(customAudioUserId, selectedCustomAudioId, customAudioName, uri)
-        : await createCustomAlarmAudio(customAudioUserId, customAudioName, uri);
-      setCustomAudios(current => existing ? current.map(audio => audio.id === saved.id ? saved : audio) : [...current, saved]);
-      setSelectedCustomAudioId(saved.id);
-      setCustomAudioName(existing ? saved.name : '');
-      notify(existing ? 'Rekaman dzikir diperbarui.' : `Rekaman “${saved.name}” tersimpan di perangkat.`);
-    } catch (e: any) { setError(e.message || 'Rekaman belum dapat disimpan. Periksa izin mikrofon dan coba lagi.'); }
+      await audioSession.run(async () => {
+        if (!audioSession.active) return;
+        await recorder.stop();
+        stopped = true;
+        if (!audioSession.active) return;
+        const uri = recorder.uri;
+        audioSession.trackDraft(uri);
+        if (!uri) throw new Error('File rekaman tidak ditemukan.');
+        const saved = take.audioId
+          ? await updateCustomAlarmAudio(take.userId, take.audioId, take.name, uri)
+          : await createCustomAlarmAudio(take.userId, take.name, uri);
+        audioSession.keepSavedUri(saved.uri);
+        if (!audioSession.active) return;
+        setCustomAudios(current => take.audioId ? current.map(audio => audio.id === saved.id ? saved : audio) : [...current, saved]);
+        setSelectedCustomAudioId(saved.id);
+        setCustomAudioName(take.audioId ? saved.name : '');
+        notify(take.audioId ? 'Rekaman dzikir diperbarui.' : `Rekaman “${saved.name}” tersimpan di perangkat.`);
+      });
+    } catch (e: any) {
+      if (audioSession.active) {
+        // A rejected stop may leave the microphone active. Keep its draft and
+        // allow another stop attempt instead of deleting a file still in use.
+        try { stopped = !recorder.isRecording; } catch { /* Expo will release on close. */ }
+        setError(e.message || 'Rekaman belum dapat disimpan. Periksa izin mikrofon dan coba lagi.');
+      }
+    }
+    finally {
+      if (stopped || !audioSession.active) { recording.current = null; await audioSession.discardDrafts(); }
+      if (audioSession.active) setAudioBusy(false);
+    }
   };
   const recordCustomAudio = async () => {
-    if (recorder.isRecording) { await stopRecording(); return; }
+    if (!audioSession.active || audioSession.recordingBusy || !customAudioLoaded || busy) return;
+    if (recording.current) { await stopRecording(); return; }
     if (!customAudioName.trim()) { setError('Beri nama audio sebelum mulai merekam.'); return; }
     if (!selectedCustomAudioId && customAudios.length >= MAX_CUSTOM_ALARM_AUDIOS) { setError(`Maksimal ${MAX_CUSTOM_ALARM_AUDIOS} audio custom sudah tercapai.`); return; }
-    const result = await requestRecordingPermissionsAsync();
-    if (!result.granted) { setError('Izin mikrofon diperlukan untuk merekam dzikir.'); return; }
+    if (!customAudioUserId) { setError('Sesi pengguna belum tersedia.'); return; }
+    const take = { userId: customAudioUserId, audioId: selectedCustomAudioId, name: customAudioName };
+    setAudioBusy(true);
     try {
-      await stopDzikirPreview();
-      customPlayer.pause();
-      setError('');
-      await recorder.prepareToRecordAsync();
-      recorder.record();
-      recordingStopTimer.current = setTimeout(() => { void stopRecording(); }, 30000);
-    } catch { setError('Perekaman belum dapat dimulai. Coba izinkan akses mikrofon pada perangkat.'); }
+      await audioSession.run(async () => {
+        const result = await requestRecordingPermissionsAsync();
+        if (!audioSession.active) return;
+        if (!result.granted) { setError('Izin mikrofon diperlukan untuk merekam dzikir.'); return; }
+        await stopDzikirPreview();
+        if (!audioSession.active) return;
+        customPlayer.pause();
+        setError('');
+        await recorder.prepareToRecordAsync();
+        if (!audioSession.active) return;
+        audioSession.trackDraft(recorder.uri);
+        recorder.record();
+        recording.current = take;
+        audioSession.setTimer(() => { void stopRecording(); });
+      });
+    } catch {
+      await audioSession.discardDrafts();
+      if (audioSession.active) setError('Perekaman belum dapat dimulai. Coba izinkan akses mikrofon pada perangkat.');
+    } finally { if (audioSession.active) setAudioBusy(false); }
   };
-  const detachRecording = async () => {
-    customPlayer.pause();
-    setSelectedCustomAudioId(null);
-    setCustomAudioName('');
-    notify('Rekaman custom dilepas dari alarm ini.');
+  const chooseCustomAudio = (audio: CustomAlarmAudio) => {
+    if (!audioSession.active || audioSession.recordingBusy || recording.current || busy) return;
+    void stopDzikirPreview();
+    setSelectedCustomAudioId(audio.id); setCustomAudioName(audio.name);
+  };
+  const detachRecording = () => {
+    if (!audioSession.active || audioSession.recordingBusy || recording.current || busy) return;
+    audioSession.nextPreview();
+    try {
+      customPlayer.pause();
+      setSelectedCustomAudioId(null); setCustomAudioName('');
+      notify('Rekaman custom dilepas dari alarm ini.');
+    } catch { setError('Rekaman belum dapat dilepas. Coba lagi.'); }
   };
   const deleteRecording = async () => {
-    if (!customAudioUserId || !selectedCustomAudioId) return;
-    customPlayer.pause();
-    await deleteCustomAlarmAudio(customAudioUserId, selectedCustomAudioId);
-    try { await alarms?.refetch?.(); } catch { /* local cache is already repaired */ }
-    setCustomAudios(current => current.filter(audio => audio.id !== selectedCustomAudioId));
-    setSelectedCustomAudioId(null);
-    setCustomAudioName('');
-    notify('Rekaman custom dihapus dari perangkat.');
+    if (!audioSession.active || audioSession.recordingBusy || recording.current || busy || !customAudioUserId || !selectedCustomAudioId) return;
+    const id = selectedCustomAudioId;
+    const request = audioSession.nextPreview();
+    setAudioBusy(true);
+    try {
+      customPlayer.pause();
+      await audioSession.run(() => deleteCustomAlarmAudio(customAudioUserId, id));
+      if (!audioSession.active) return;
+      // Repair local selection before a slow/offline refetch can finish.
+      setCustomAudios(current => current.filter(audio => audio.id !== id));
+      if (audioSession.isCurrent(request)) { setSelectedCustomAudioId(null); setCustomAudioName(''); }
+      notify('Rekaman custom dihapus dari perangkat.');
+      try { await alarms?.refetch?.(); } catch { /* local cache is already repaired */ }
+    } catch { if (audioSession.active) setError('Rekaman belum dapat dihapus. Coba lagi.'); }
+    finally { if (audioSession.active) setAudioBusy(false); }
   };
   const toggleCustomAudio = async () => {
-    if (!selectedCustomAudio?.uri) return;
-    await stopDzikirPreview();
-    if (customPlayerStatus.playing) { customPlayer.pause(); return; }
-    if (customPlayerStatus.didJustFinish) await customPlayer.seekTo(0);
-    customPlayer.play();
+    if (!audioSession.active || audioSession.recordingBusy || recording.current || busy || !customAudioLoaded || !selectedCustomAudio?.uri) return;
+    const request = audioSession.nextPreview();
+    try {
+      await stopDzikir();
+      if (!audioSession.isCurrent(request)) return;
+      setPreviewPlaying(false);
+      if (customPlayerStatus.playing) { customPlayer.pause(); return; }
+      if (customPlayerStatus.didJustFinish) await customPlayer.seekTo(0);
+      if (!audioSession.isCurrent(request)) return;
+      customPlayer.play();
+    } catch { if (audioSession.isCurrent(request)) setError('Rekaman belum dapat diputar. Coba lagi.'); }
   };
   const save = async () => {
-    if (recorderState.isRecording) { setError('Hentikan rekaman terlebih dahulu sebelum menyimpan alarm.'); return; }
+    if (!audioSession.active || busy) return;
+    if (audioSession.recordingBusy || recording.current) { setError('Hentikan rekaman terlebih dahulu sebelum menyimpan alarm.'); return; }
     if (!draft.label) { setError('Beri nama alarmnya, mis. Bangun subuh.'); return; }
     if (!chosen.trim()) { setError('Pilih atau tulis satu dzikir.'); return; }
     if (repeat === 'weekly' && !weekdays.length) { setError('Pilih minimal satu hari.'); return; }
@@ -225,11 +320,12 @@ export function AlarmFormSheet() {
     try {
       const saved = await saveAlarm({ ...draft, enabled: true, custom_audio_uri: selectedCustomAudio?.uri || null }, editing?.id);
       if (user?.user_id && saved?.id) await assignCustomAlarmAudio(user.user_id, saved.id, selectedCustomAudioId);
+      if (!audioSession.active) return;
       setModal(null); notify(editing ? 'Alarm diperbarui.' : preview ? `Alarm disetel · berbunyi dalam ${untilText(preview)}.` : 'Alarm disimpan.');
     }
-    catch (e: any) { setError(e.message); } finally { setBusy(false); }
+    catch (e: any) { if (audioSession.active) setError(e.message); } finally { if (audioSession.active) setBusy(false); }
   };
-  const toClock = async () => { try { await openSystemAlarm(draft); } catch { setError('Aplikasi Jam di HP belum bisa dibuka dari sini. Alarm notifikasi Azam tetap berjalan.'); } };
+  const toClock = async () => { try { await openSystemAlarm(draft); } catch { if (audioSession.active) setError('Aplikasi Jam di HP belum bisa dibuka dari sini. Alarm notifikasi Azam tetap berjalan.'); } };
   return <View style={s.body}>
     <View style={s.timeRow}><Wheel testID="alarm-hour-wheel" items={Array.from({ length: 24 }, (_, i) => i)} value={hour} onChange={setHour} /><T size={34} weight="800" style={{ marginTop: 8 }}>:</T><Wheel testID="alarm-minute-wheel" items={Array.from({ length: 60 }, (_, i) => i)} value={minute} onChange={setMinute} /></View>
     <T testID="alarm-time-preview" size={13} weight="700" style={s.center}>{preview ? `Berbunyi ${describeRepeat(draft).toLowerCase()} pukul ${showTime(time)} · dalam ${untilText(preview)}` : `Pukul ${showTime(time)} · waktu ini sudah lewat`}</T>
@@ -245,7 +341,7 @@ export function AlarmFormSheet() {
     {editing?.phrase && !DZIKIR.includes(editing.phrase) && phrase === editing.phrase && <Card style={s.info}><Icon name="information-circle-outline" size={20} color={colors.onBrandSecondary} /><T style={{ flex: 1 }} size={11} muted>Alarm ini masih memakai dzikir custom lama: “{editing.phrase}”. Pilih dzikir dari daftar untuk menggantinya.</T></Card>}
     <View style={{ gap: 8 }}>
       <T size={12} weight="700">Audio custom saya ({customAudios.length}/{MAX_CUSTOM_ALARM_AUDIOS})</T>
-      {customAudios.length > 0 ? <View style={s.wrapChips}>{customAudios.map(audio => { const selected = selectedCustomAudioId === audio.id; return <Tap key={audio.id} testID={`alarm-custom-audio-${audio.id}`} style={[s.customChip, selected && s.customChipActive]} onPress={() => { setSelectedCustomAudioId(audio.id); setCustomAudioName(audio.name); }}><Icon name="mic-outline" size={14} color={selected ? colors.onBrandPrimary : colors.brandTertiary} /><T size={12} weight="700" color={selected ? colors.onBrandPrimary : colors.brandTertiary}>{audio.name}</T></Tap>; })}</View> : <T size={11} muted>Belum ada rekaman. Kamu dapat membuat maksimal {MAX_CUSTOM_ALARM_AUDIOS} audio.</T>}
+      {customAudios.length > 0 ? <View style={s.wrapChips}>{customAudios.map(audio => { const selected = selectedCustomAudioId === audio.id; return <Tap key={audio.id} testID={`alarm-custom-audio-${audio.id}`} style={[s.customChip, selected && s.customChipActive]} onPress={() => chooseCustomAudio(audio)} disabled={busy || audioBusy || recorderState.isRecording}><Icon name="mic-outline" size={14} color={selected ? colors.onBrandPrimary : colors.brandTertiary} /><T size={12} weight="700" color={selected ? colors.onBrandPrimary : colors.brandTertiary}>{audio.name}</T></Tap>; })}</View> : <T size={11} muted>Belum ada rekaman. Kamu dapat membuat maksimal {MAX_CUSTOM_ALARM_AUDIOS} audio.</T>}
     </View>
     <Card style={s.info}>
       <Icon name="mic-outline" size={22} color={colors.onBrandSecondary} />
@@ -253,20 +349,20 @@ export function AlarmFormSheet() {
         <T size={12} weight="700">Rekam suara sendiri</T>
         <T size={11} muted>Namai rekaman lalu tekan tombol rekam. Setiap audio maksimal 30 detik dan disimpan hanya di perangkat ini. Audio custom tidak disinkronkan ke akun atau perangkat lain. Pada APK Android, rekaman ini diputar oleh service native saat alarm berbunyi; tanpa rekaman, Azam memakai TTS native.</T>
         {!customAudioLoaded && <T size={11} color={colors.onBrandSecondary}>Memuat rekaman alarm...</T>}
-        <TextInput testID="alarm-custom-audio-name-input" style={s.input} value={customAudioName} onChangeText={changeCustomAudioName} maxLength={60} placeholder="Nama audio, mis. Dzikir pagi" placeholderTextColor={colors.muted} />
+        <TextInput testID="alarm-custom-audio-name-input" style={s.input} value={customAudioName} onChangeText={changeCustomAudioName} editable={!busy && !audioBusy && !recorderState.isRecording} maxLength={60} placeholder="Nama audio, mis. Dzikir pagi" placeholderTextColor={colors.muted} />
         {selectedCustomAudio && <View style={{ gap: 4 }}><T size={11} color={colors.onBrandSecondary}>Dipilih untuk alarm ini: {selectedCustomAudio.name}</T><T size={10} weight="700" color={colors.brandTertiary}>Lokal perangkat</T></View>}
         <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-          <Button testID="alarm-record-dzikir-button" title={recorderState.isRecording ? `Berhenti (${Math.floor(recorderState.durationMillis / 1000)} dtk)` : selectedCustomAudio && customAudioName.trim() === selectedCustomAudio.name ? 'Rekam ulang' : 'Rekam suara'} icon={recorderState.isRecording ? 'stop-circle-outline' : 'mic-outline'} size="sm" onPress={() => void recordCustomAudio()} />
-          {selectedCustomAudio && <Button testID="alarm-custom-audio-preview-button" title={customPlayerStatus.playing ? 'Jeda rekaman' : 'Putar rekaman'} icon={customPlayerStatus.playing ? 'pause' : 'play'} variant="secondary" size="sm" onPress={() => void toggleCustomAudio()} />}
+          <Button testID="alarm-record-dzikir-button" title={recorderState.isRecording ? `Berhenti (${Math.floor(recorderState.durationMillis / 1000)} dtk)` : selectedCustomAudio && customAudioName.trim() === selectedCustomAudio.name ? 'Rekam ulang' : 'Rekam suara'} icon={recorderState.isRecording ? 'stop-circle-outline' : 'mic-outline'} size="sm" onPress={() => void recordCustomAudio()} loading={audioBusy} disabled={busy || !customAudioLoaded} />
+          {selectedCustomAudio && <Button testID="alarm-custom-audio-preview-button" title={customPlayerStatus.playing ? 'Jeda rekaman' : 'Putar rekaman'} icon={customPlayerStatus.playing ? 'pause' : 'play'} variant="secondary" size="sm" disabled={busy || audioBusy || recorderState.isRecording} onPress={() => void toggleCustomAudio()} />}
         </View>
-        {selectedCustomAudio && <View style={{ flexDirection: 'row', gap: 16, flexWrap: 'wrap' }}><Tap testID="alarm-detach-custom-audio-button" onPress={() => void detachRecording()}><T size={11} weight="700" color={colors.onBrandSecondary}>Lepas dari alarm</T></Tap><Tap testID="alarm-remove-custom-audio-button" onPress={() => void deleteRecording()}><T size={11} weight="700" color={colors.error}>Hapus dari perangkat</T></Tap></View>}
+        {selectedCustomAudio && <View style={{ flexDirection: 'row', gap: 16, flexWrap: 'wrap' }}><Tap testID="alarm-detach-custom-audio-button" disabled={busy || audioBusy || recorderState.isRecording} onPress={detachRecording}><T size={11} weight="700" color={colors.onBrandSecondary}>Lepas dari alarm</T></Tap><Tap testID="alarm-remove-custom-audio-button" disabled={busy || audioBusy || recorderState.isRecording} onPress={() => void deleteRecording()}><T size={11} weight="700" color={colors.error}>Hapus dari perangkat</T></Tap></View>}
       </View>
     </Card>
     <Tap testID="alarm-dzikir-preview-button" style={s.info} onPress={() => void (previewPlaying ? stopDzikirPreview() : playDzikir())}><Icon name={previewPlaying ? 'stop-circle-outline' : 'volume-medium-outline'} size={22} color={colors.onBrandSecondary} /><View style={{ flex: 1, gap: 4 }}><T size={12} weight="700">{previewPlaying ? 'Hentikan suara dzikir' : 'Dengarkan dzikir terpilih'}</T><T size={11} muted>Setiap pilihan dibaca oleh text-to-speech perangkat. Pilihannya tidak memakai rekaman suara yang berbeda.</T></View></Tap>
     {permission !== 'granted' && permission !== 'web' && <Card style={s.info}><Icon name="notifications-outline" size={22} color={colors.onBrandSecondary} /><View style={{ flex: 1, gap: 8 }}><T size={12} muted>Agar alarm berbunyi di HP ini, Azam perlu izin notifikasi. Alarm tetap tersimpan meski belum diizinkan.</T>{permission === 'missing' ? <Button testID="alarm-permission-button" title="Izinkan notifikasi" size="sm" onPress={askPermission} /> : <Button testID="alarm-open-settings-button" title="Buka Pengaturan" size="sm" variant="secondary" onPress={openSettings} />}</View></Card>}
     {permission === 'web' && <T size={11} muted>Di pratinjau web alarm hanya tersimpan; ia berbunyi saat Azam dibuka di HP.</T>}
     {error !== '' && <T testID="alarm-form-error" color={colors.error} size={12}>{error}</T>}
-    <Button testID="alarm-save-button" title={editing ? 'Simpan perubahan' : 'Setel alarm'} icon="alarm-outline" onPress={save} loading={busy} />
+    <Button testID="alarm-save-button" title={editing ? 'Simpan perubahan' : 'Setel alarm'} icon="alarm-outline" onPress={save} loading={busy} disabled={audioBusy || recorderState.isRecording || !customAudioLoaded} />
     {Platform.OS === 'android' && <Button testID="alarm-system-clock-button" title="Setel juga di Jam HP" icon="phone-portrait-outline" variant="secondary" onPress={toClock} />}
     {editing && <Button testID="alarm-delete-button" title="Hapus alarm" icon="trash-outline" variant="danger" onPress={() => setModal({ type: 'confirm-alarm-delete', alarm: editing, returnToForm: true, title: 'Hapus alarm' })} disabled={busy} />}
   </View>;

@@ -1,5 +1,5 @@
 import { storage } from './utils/storage';
-import { deleteAsync } from 'expo-file-system/legacy';
+import { cacheDirectory, copyAsync, deleteAsync, documentDirectory, makeDirectoryAsync } from 'expo-file-system/legacy';
 
 export const MAX_CUSTOM_ALARM_AUDIOS = 5;
 export type CustomAlarmAudio = {
@@ -14,6 +14,35 @@ const libraryKey = (userId: string) => `alarm-custom-audio-library:${userId}`;
 const assignmentKey = (userId: string) => `alarm-custom-audio-assignment:${userId}`;
 const legacyKey = (userId: string) => `alarm-custom-audio:${userId}`;
 type AssignmentMap = Record<string, string>;
+
+// Only newly recorded temporary files may be discarded. Never sweep Audio/ or
+// delete a document/library URI on form cancellation (including legacy files).
+function isRecordingDraft(uri: string) {
+  return !!cacheDirectory && uri.startsWith(`${cacheDirectory}Audio/`) &&
+    /^recording-[a-zA-Z0-9-]+\.[a-zA-Z0-9]+$/.test(uri.slice(`${cacheDirectory}Audio/`.length));
+}
+
+export async function discardCustomAlarmAudioDraft(uri: string) {
+  if (isRecordingDraft(uri)) await deleteLocalAudioFile(uri);
+  else if (uri.startsWith('blob:') && typeof URL !== 'undefined') URL.revokeObjectURL(uri);
+}
+
+async function persistRecording(userId: string, uri: string) {
+  if (!isRecordingDraft(uri)) return uri; // Existing document recordings stay compatible.
+  if (!documentDirectory) throw new Error('Penyimpanan rekaman belum tersedia.');
+  const directory = `${documentDirectory}alarm-audio/${encodeURIComponent(userId)}/`;
+  const target = `${directory}${uri.slice(uri.lastIndexOf('/') + 1)}`;
+  await makeDirectoryAsync(directory, { intermediates: true });
+  try { await copyAsync({ from: uri, to: target }); }
+  catch (error) { await deleteLocalAudioFile(target); throw error; }
+  return target;
+}
+
+async function writeLibrary(userId: string, audios: CustomAlarmAudio[]) {
+  if (!await storage.setItem(libraryKey(userId), audios as any)) {
+    throw new Error('Rekaman belum dapat disimpan. Periksa ruang penyimpanan dan coba lagi.');
+  }
+}
 
 /**
  * Recordings are intentionally local-only. Remove the old physical file only
@@ -46,22 +75,27 @@ export async function createCustomAlarmAudio(userId: string, name: string, uri: 
   const current = await readLibrary(userId);
   if (current.length >= MAX_CUSTOM_ALARM_AUDIOS) throw new Error(`Maksimal ${MAX_CUSTOM_ALARM_AUDIOS} audio custom dapat disimpan.`);
   const now = new Date().toISOString();
-  const item: CustomAlarmAudio = { id: `custom_audio_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, name: cleanName.slice(0, 60), uri, created_at: now, updated_at: now };
-  await storage.setItem(libraryKey(userId), [...current, item] as any);
+  const savedUri = await persistRecording(userId, uri);
+  const item: CustomAlarmAudio = { id: `custom_audio_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, name: cleanName.slice(0, 60), uri: savedUri, created_at: now, updated_at: now };
+  try { await writeLibrary(userId, [...current, item]); }
+  catch (error) { if (savedUri !== uri) await deleteLocalAudioFile(savedUri); throw error; }
   return item;
 }
 
 export async function updateCustomAlarmAudio(userId: string, id: string, name: string, uri: string) {
   const cleanName = name.trim();
   if (!cleanName) throw new Error('Beri nama untuk rekaman dzikir.');
+  if (!uri) throw new Error('File rekaman tidak ditemukan.');
   const current = await readLibrary(userId);
   const index = current.findIndex(item => item.id === id);
   if (index < 0) throw new Error('Rekaman custom tidak ditemukan.');
   const previousUri = current[index].uri;
-  const item = { ...current[index], name: cleanName.slice(0, 60), uri, updated_at: new Date().toISOString() };
+  const savedUri = await persistRecording(userId, uri);
+  const item = { ...current[index], name: cleanName.slice(0, 60), uri: savedUri, updated_at: new Date().toISOString() };
   current[index] = item;
-  await storage.setItem(libraryKey(userId), current as any);
-  if (previousUri !== uri) await deleteLocalAudioFile(previousUri);
+  try { await writeLibrary(userId, current); }
+  catch (error) { if (savedUri !== uri) await deleteLocalAudioFile(savedUri); throw error; }
+  if (previousUri !== savedUri) await deleteLocalAudioFile(previousUri);
   return item;
 }
 
